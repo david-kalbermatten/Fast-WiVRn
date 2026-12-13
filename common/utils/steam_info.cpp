@@ -164,20 +164,37 @@ std::optional<uint32_t> guess_steam_userid(const std::filesystem::path & root)
 		if (loginusers.key != "users")
 			return {};
 
-		std::optional<uint32_t> res;
+		std::optional<uint32_t> auto_login_uid;
+		std::optional<uint32_t> newest_uid;
+		uint64_t newest_ts = 0;
 		for (const auto & [userid, entries]: std::get<std::vector<wivrn::vdf::keyvalue>>(loginusers.value))
 		{
 			uint64_t v;
 			if (std::from_chars(userid.data.begin(), userid.data.end(), v).ec != std::errc{})
 				continue;
-			res = v; // truncate to 32 bits
+			const uint32_t uid32 = static_cast<uint32_t>(v); // truncate to 32 bits
+			uint64_t ts = 0;
 			for (const auto & [key, value]: std::get<std::vector<wivrn::vdf::keyvalue>>(entries))
 			{
-				if (key == "MostRecent" and std::get<wivrn::vdf::string>(value) == "1")
-					return res;
+				const auto * s = std::get_if<wivrn::vdf::string>(&value);
+				if (not s)
+					continue;
+				if (key == "MostRecent" and *s == "1")
+					return uid32;
+				if (key == "AutoLogin" and *s == "1")
+					auto_login_uid = uid32;
+				if (key == "timestamp")
+					std::from_chars(s->data.begin(), s->data.end(), ts);
+			}
+			if (not newest_uid or ts > newest_ts)
+			{
+				newest_uid = uid32;
+				newest_ts = ts;
 			}
 		}
-		return res;
+		if (auto_login_uid)
+			return auto_login_uid;
+		return newest_uid;
 	}
 	catch (std::exception & e)
 	{
