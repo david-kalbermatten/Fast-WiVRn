@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 env:
   BUILD_TYPE: Release
   SERVER_DEPS: libx264-dev libavcodec-dev libavutil-dev libbsd-dev libavahi-client-dev libavahi-glib-dev libdbus-1-dev libeigen3-dev nlohmann-json3-dev librsvg2-dev libdrm-dev libglib2.0-dev-bin libpipewire-0.3-dev libcli11-dev libnotify-dev libarchive-dev libudev-dev
@@ -197,6 +201,7 @@ jobs:
         sudo apt-get update && sudo apt-get install glslang-tools spirv-tools librsvg2-bin gettext
         wget https://github.com/KhronosGroup/KTX-Software/releases/download/v4.3.2/KTX-Software-4.3.2-Linux-x86_64.deb
         sudo dpkg --install KTX-Software-4.3.2-Linux-x86_64.deb
+        rm -f KTX-Software-4.3.2-Linux-x86_64.deb
         npm install --global @gltf-transform/cli
 
     - name: Check for Secret availability
@@ -305,6 +310,7 @@ jobs:
 
         wget https://github.com/KhronosGroup/KTX-Software/releases/download/v4.3.2/KTX-Software-4.3.2-Linux-x86_64.deb
         sudo dpkg --install KTX-Software-4.3.2-Linux-x86_64.deb
+        rm -f KTX-Software-4.3.2-Linux-x86_64.deb
         npm install --global @gltf-transform/cli
 
     - uses: actions/checkout@v6

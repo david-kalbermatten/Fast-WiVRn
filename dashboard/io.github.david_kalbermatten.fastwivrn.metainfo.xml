@@ -67,6 +67,16 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.2" date="2026-12-13">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.2</url>
+			<description>
+				<ul>
+					<li>Fix Steam VR game discovery when loginusers.vdf omits MostRecent (fall back to AutoLogin / newest timestamp)</li>
+					<li>Add XDG Desktop Portal Realtime support (org.freedesktop.portal.Realtime) for SCHED_RR real-time threads inside Flatpak</li>
+					<li>Remove bundled KTX-Software build dependency .deb from release assets and fix CI formatting checks</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.1" date="2026-12-13">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.1</url>
 			<description>

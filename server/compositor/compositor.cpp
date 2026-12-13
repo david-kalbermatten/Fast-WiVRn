@@ -707,14 +707,11 @@ compositor::compositor(wivrn_session & session) :
         frame_rate(settings[0].fps),
         pacer(U_TIME_1S_IN_NS / frame_rate),
         squasher(vk, render_extent(session.get_info())),
-        foveation(vk,
-                  vk::Extent3D{
-                          .width = uint32_t((settings[0].codec != video_codec::raw and settings[1].codec == video_codec::raw)
-                                                    ? settings[0].width / 2
-                                                    : settings[0].width),
-                          .height = settings[0].height,
-                          .depth = 1,
-                  },
+        foveation(vk, vk::Extent3D{
+                              .width = uint32_t((settings[0].codec != video_codec::raw and settings[1].codec == video_codec::raw) ? settings[0].width / 2 : settings[0].width),
+                              .height = settings[0].height,
+                              .depth = 1,
+                      },
                   settings[0].codec != video_codec::raw and settings[1].codec == video_codec::raw)
 {
 	comp_base * c_base = this;

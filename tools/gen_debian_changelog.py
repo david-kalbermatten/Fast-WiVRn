@@ -49,7 +49,8 @@ def main():
         tree = ET.parse(args.metainfo)
     else:
         default_metainfo = os.path.join(
-            os.path.dirname(__file__), "../dashboard/io.github.david_kalbermatten.fastwivrn.metainfo.xml"
+            os.path.dirname(__file__),
+            "../dashboard/io.github.david_kalbermatten.fastwivrn.metainfo.xml",
         )
         with open(default_metainfo) as metainfo:
             tree = ET.parse(metainfo)

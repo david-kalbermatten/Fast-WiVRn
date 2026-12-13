@@ -25,9 +25,9 @@
 #include "vk/shader.h"
 #include "vk/specialization_constants.h"
 #include <array>
-#include <numeric>
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
+#include <numeric>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_raii.hpp>
@@ -408,9 +408,9 @@ void stream_defoveator::defoveate(vk::raii::CommandBuffer & command_buffer,
 		const bool is_sbs = input.rect_rgb.extent.width > 0 and eye_encoded_w > 0.0f and float(input.rect_rgb.extent.width) >= 1.5f * eye_encoded_w;
 		const float inv_w = input.rect_rgb.extent.width > 0 ? (1.0f / float(input.rect_rgb.extent.width)) : 0.0f;
 		const glm::vec2 u_bounds = is_sbs
-		        ? glm::vec2{(float(input.rect_rgb.offset.x) + 0.5f) * inv_w,
-		                    (float(input.rect_rgb.offset.x) + eye_encoded_w - 0.5f) * inv_w}
-		        : glm::vec2{0.0f, 1.0f};
+		                                   ? glm::vec2{(float(input.rect_rgb.offset.x) + 0.5f) * inv_w,
+		                                               (float(input.rect_rgb.offset.x) + eye_encoded_w - 0.5f) * inv_w}
+		                                   : glm::vec2{0.0f, 1.0f};
 
 		vert_pc pc{
 		        .rgb_rect = glm::ivec4(input.rect_rgb.offset.x,

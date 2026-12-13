@@ -636,8 +636,8 @@ void scenes::stream::push_blit_handle(shard_accumulator * decoder, std::shared_p
 		}
 
 		const bool stream_ready = sbs_mode
-		        ? not decoders[0].empty()
-		        : not(decoders[0].empty() or decoders[1].empty());
+		                                  ? not decoders[0].empty()
+		                                  : not(decoders[0].empty() or decoders[1].empty());
 		if (state_ != state::streaming and stream_ready)
 		{
 			set_state(state::streaming);
@@ -707,18 +707,18 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 	if (not common_frames.empty())
 	{
 		auto picked = low_latency
-		        ? std::ranges::max_element(common_frames,
-		                                   std::ranges::less{},
-		                                   [](auto frame) {
-			                                   return frame ? frame->feedback.frame_index : uint64_t(0);
-		                                   })
-		        : std::ranges::min_element(common_frames,
-		                                   std::ranges::less{},
-		                                   [display_time](auto frame) {
-			                                   if (not frame)
-				                                   return std::numeric_limits<XrTime>::max();
-			                                   return std::abs(frame->view_info.display_time - display_time);
-		                                   });
+		                      ? std::ranges::max_element(common_frames,
+		                                                 std::ranges::less{},
+		                                                 [](auto frame) {
+			                                                 return frame ? frame->feedback.frame_index : uint64_t(0);
+		                                                 })
+		                      : std::ranges::min_element(common_frames,
+		                                                 std::ranges::less{},
+		                                                 [display_time](auto frame) {
+			                                                 if (not frame)
+				                                                 return std::numeric_limits<XrTime>::max();
+			                                                 return std::abs(frame->view_info.display_time - display_time);
+		                                                 });
 
 		assert(*picked);
 		auto frame_index = (*picked)->feedback.frame_index;
@@ -753,18 +753,18 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 			if (alpha or i < view_count)
 			{
 				auto picked = low_latency
-				        ? std::ranges::max_element(decoder.latest_frames,
-				                                   std::ranges::less{},
-				                                   [](const auto & frame) {
-					                                   return frame ? frame->feedback.frame_index : uint64_t(0);
-				                                   })
-				        : std::ranges::min_element(decoder.latest_frames,
-				                                   std::ranges::less{},
-				                                   [display_time](const auto & frame) {
-					                                   if (not frame)
-						                                   return std::numeric_limits<XrTime>::max();
-					                                   return std::abs(frame->view_info.display_time - display_time);
-				                                   });
+				                      ? std::ranges::max_element(decoder.latest_frames,
+				                                                 std::ranges::less{},
+				                                                 [](const auto & frame) {
+					                                                 return frame ? frame->feedback.frame_index : uint64_t(0);
+				                                                 })
+				                      : std::ranges::min_element(decoder.latest_frames,
+				                                                 std::ranges::less{},
+				                                                 [display_time](const auto & frame) {
+					                                                 if (not frame)
+						                                                 return std::numeric_limits<XrTime>::max();
+					                                                 return std::abs(frame->view_info.display_time - display_time);
+				                                                 });
 				result[i] = *picked;
 			}
 		}

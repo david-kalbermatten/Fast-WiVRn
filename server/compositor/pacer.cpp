@@ -138,8 +138,8 @@ pacer::pacer(uint64_t frame_duration) :
 		        // decay slowly so transient spikes don't immediately re-trigger headset repeats.
 		        double alpha = (target > safe_present_to_decoded_ns) ? 0.50 : 0.04;
 		        safe_present_to_decoded_ns = safe_present_to_decoded_ns > 0
-		                ? int64_t(std::lerp(double(safe_present_to_decoded_ns), double(target), alpha))
-		                : target;
+		                                             ? int64_t(std::lerp(double(safe_present_to_decoded_ns), double(target), alpha))
+		                                             : target;
 	        }
         })
 {
@@ -183,8 +183,8 @@ void pacer::predict(
 	int64_t predicted_client_render = last_ns + frame_duration_ns;
 
 	int64_t effective_safe_ns = bypass_pacer
-	        ? int64_t(fixed_pipeline_ms.val * U_TIME_1MS_IN_NS)
-	        : safe_present_to_decoded_ns;
+	                                    ? int64_t(fixed_pipeline_ms.val * U_TIME_1MS_IN_NS)
+	                                    : safe_present_to_decoded_ns;
 
 	if (now + mean_wake_up_to_present_ns + effective_safe_ns > predicted_client_render)
 		predicted_client_render += frame_duration_ns * ((now + mean_wake_up_to_present_ns + effective_safe_ns - predicted_client_render) / frame_duration_ns);
@@ -245,8 +245,8 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 			{
 				const int64_t min_safe_ns = std::min<int64_t>(int64_t(8.5 * U_TIME_1MS_IN_NS), frame_duration_ns);
 				const int64_t max_safe_ns = early_steal_cap_ns > 0
-				        ? early_steal_cap_ns
-				        : int64_t(max_safe_ms * U_TIME_1MS_IN_NS);
+				                                    ? early_steal_cap_ns
+				                                    : int64_t(max_safe_ms * U_TIME_1MS_IN_NS);
 				int64_t target = std::clamp(
 				        dec_latency_ns + int64_t(client_margin_ms.val * U_TIME_1MS_IN_NS),
 				        min_safe_ns,
