@@ -19,17 +19,22 @@
 
 #include "pose_list.h"
 #include "driver/clock_offset.h"
+#include "driver/configuration.h"
 #include "driver/polynomial_interpolator.h"
 #include "math/m_api.h"
 #include "math/m_eigen_interop.hpp"
 #include "math/m_space.h"
 #include "math/m_vec3.h"
 #include "os/os_time.h"
+#include "util/u_logging.h"
 #include "xrt/xrt_defines.h"
 #include <Eigen/Core>
 #include <Eigen/Geometry>
+#include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <magic_enum.hpp>
+#include <string_view>
 
 using namespace xrt::auxiliary::math;
 
@@ -85,13 +90,21 @@ xrt_space_relation pose_list::extrapolate(const xrt_space_relation & a, const xr
 		xrt_quat dq;
 		math_quat_exp_so3(&dtheta, &dq);
 
-		map_quat(res.pose.orientation) = map_quat(res.pose.orientation) * map_quat(dq);
+		// OpenXR angular_velocity is in baseSpace (world frame) => left-multiply dq * q
+		map_quat(res.pose.orientation) = map_quat(dq) * map_quat(res.pose.orientation);
 	}
 
 	return res;
 }
 
-pose_list::pose_list(wivrn::device_id id) : device(id)
+static bool should_use_raw_tracking()
+{
+	if (const char * env = std::getenv("WIVRN_RAW_TRACKING"))
+		return std::string_view(env) != "0" && std::string_view(env) != "false";
+	return configuration().raw_tracking;
+}
+
+pose_list::pose_list(wivrn::device_id id) : raw_tracking(should_use_raw_tracking()), device(id)
 {
 	if (auto dump = std::getenv("WIVRN_DUMP"); dump and dump == std::string_view("list"))
 		std::cerr << "WIVRN_DUMP_" << magic_enum::enum_name(id) << std::endl;
@@ -155,6 +168,8 @@ void pose_list::reset()
 	std::lock_guard lock(mutex);
 	positions.reset();
 	orientations.reset();
+	raw_samples.fill({});
+	raw_write_idx = 0;
 }
 
 void pose_list::add_sample(XrTime production_timestamp, XrTime timestamp, const from_headset::tracking::pose & pose, const clock_offset & offset)
@@ -207,6 +222,40 @@ void pose_list::add_sample(XrTime production_timestamp, XrTime timestamp, const 
 	positions.add_sample(position);
 	orientations.add_sample(orientation);
 
+	if (raw_tracking)
+	{
+		xrt_space_relation rel{};
+		uint64_t rflags = 0;
+		if (pose.flags & from_headset::pose_flags::position_valid)
+		{
+			rflags |= XRT_SPACE_RELATION_POSITION_VALID_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT;
+			rel.pose.position = {pose.pose.position.x, pose.pose.position.y, pose.pose.position.z};
+		}
+		if (pose.flags & from_headset::pose_flags::orientation_valid)
+		{
+			rflags |= XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT;
+			rel.pose.orientation = {pose.pose.orientation.x, pose.pose.orientation.y, pose.pose.orientation.z, pose.pose.orientation.w};
+		}
+		if (pose.flags & from_headset::pose_flags::linear_velocity_valid)
+		{
+			rflags |= XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT;
+			rel.linear_velocity = {pose.linear_velocity.x, pose.linear_velocity.y, pose.linear_velocity.z};
+		}
+		if (pose.flags & from_headset::pose_flags::angular_velocity_valid)
+		{
+			rflags |= XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT;
+			rel.angular_velocity = {pose.angular_velocity.x, pose.angular_velocity.y, pose.angular_velocity.z};
+		}
+		rel.relation_flags = xrt_space_relation_flags(rflags);
+		raw_samples[raw_write_idx % raw_samples.size()] = raw_sample{
+		        .production_timestamp = production_timestamp,
+		        .timestamp = timestamp,
+		        .relation = rel,
+		        .valid = true,
+		};
+		++raw_write_idx;
+	}
+
 	if (dumper)
 	{
 		debug_data item{
@@ -230,6 +279,176 @@ void pose_list::add_sample(XrTime production_timestamp, XrTime timestamp, const 
 std::pair<XrTime, xrt_space_relation> pose_list::get_at(XrTime at_timestamp_ns)
 {
 	std::lock_guard lock(mutex);
+
+	if (raw_tracking)
+	{
+		const raw_sample * newest = nullptr;
+		const raw_sample * before = nullptr;
+		const raw_sample * after = nullptr;
+		XrTime max_prod = 0;
+
+		for (const auto & s: raw_samples)
+		{
+			if (not s.valid)
+				continue;
+			if (s.production_timestamp > max_prod)
+				max_prod = s.production_timestamp;
+		}
+		if (max_prod == 0)
+			return {0, {}};
+
+		XrTime target_ts = std::min(at_timestamp_ns, max_prod + (wivrn::max_extrapolation_ns * 11) / 10);
+
+		// Strictly use the freshest IMU burst (within 2.5 ms of max_prod) and prefer
+		// higher production_timestamp first so 6-10 ms stale predictions targeting the
+		// same display timestamp never override fresh 500 Hz controller IMU samples.
+		const XrTime fresh_cutoff = max_prod - 2'500'000;
+		for (const auto & s: raw_samples)
+		{
+			if (not s.valid or s.production_timestamp < fresh_cutoff)
+				continue;
+
+			if (not newest)
+			{
+				newest = &s;
+			}
+			else if (s.production_timestamp > newest->production_timestamp + 200'000)
+			{
+				// Strictly fresher IMU packet always wins if within reasonable projection range
+				if (std::abs(s.timestamp - target_ts) <= 60'000'000)
+					newest = &s;
+			}
+			else if (newest->production_timestamp <= s.production_timestamp + 200'000 and
+			         std::abs(s.timestamp - target_ts) < std::abs(newest->timestamp - target_ts))
+			{
+				newest = &s;
+			}
+
+			if (s.timestamp <= target_ts)
+			{
+				if (not before or
+				    s.production_timestamp > before->production_timestamp + 200'000 or
+				    (before->production_timestamp <= s.production_timestamp + 200'000 and s.timestamp > before->timestamp))
+					before = &s;
+			}
+			if (s.timestamp >= target_ts)
+			{
+				if (not after or
+				    s.production_timestamp > after->production_timestamp + 200'000 or
+				    (after->production_timestamp <= s.production_timestamp + 200'000 and s.timestamp < after->timestamp))
+					after = &s;
+			}
+		}
+
+		if (not newest)
+			return {0, {}};
+
+		if (std::abs(newest->timestamp - target_ts) > 1'000'000'000)
+			return {0, {}};
+
+		xrt_space_relation res{};
+		if (before and after and before != after and
+		    std::abs(before->production_timestamp - after->production_timestamp) <= 2'500'000 and
+		    (after->timestamp - before->timestamp) > 0 and (after->timestamp - before->timestamp) <= 10'000'000 and
+		    std::max(before->production_timestamp, after->production_timestamp) >= newest->production_timestamp - 200'000)
+		{
+			float t = float(target_ts - before->timestamp) / float(after->timestamp - before->timestamp);
+			res = interpolate(before->relation, after->relation, std::clamp(t, 0.0f, 1.0f));
+			return {std::max(before->production_timestamp, after->production_timestamp), res};
+		}
+
+		res = newest->relation;
+		const bool is_controller = device != device_id::HEAD;
+		if (is_controller)
+		{
+			// Smooth raw 500 Hz controller velocities over the freshest ~8 ms window
+			// (exponential decay tau = 3 ms, ~2 ms derivative lag, 0 ms base-pose lag)
+			// to suppress 60 Hz optical-vs-IMU velocity steps before multiplying by dt.
+			const XrTime vel_cutoff = newest->production_timestamp - 8'000'000;
+			xrt_vec3 lin_sum{0, 0, 0};
+			float lin_w = 0.0f;
+			xrt_vec3 ang_sum{0, 0, 0};
+			float ang_w = 0.0f;
+			for (const auto & s: raw_samples)
+			{
+				if (not s.valid or s.production_timestamp < vel_cutoff or s.production_timestamp > newest->production_timestamp)
+					continue;
+				float age_ms = float(newest->production_timestamp - s.production_timestamp) * 1.e-6f;
+				float w = std::exp(-age_ms / 3.0f);
+				if (s.relation.relation_flags & XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT)
+				{
+					lin_sum = lin_sum + s.relation.linear_velocity * w;
+					lin_w += w;
+				}
+				if (s.relation.relation_flags & XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT)
+				{
+					ang_sum = ang_sum + s.relation.angular_velocity * w;
+					ang_w += w;
+				}
+			}
+			if (lin_w > 0.0f)
+				res.linear_velocity = lin_sum * (1.0f / lin_w);
+			if (ang_w > 0.0f)
+				res.angular_velocity = ang_sum * (1.0f / ang_w);
+		}
+
+		float dt = float(target_ts - newest->timestamp) * 1.e-9f;
+		// Clamp forward projection delta to avoid overshoot on tracking drops
+		dt = std::clamp(dt, -0.05f, 0.055f);
+		// For controllers, keep 1:1 linear extrapolation up to 18 ms (full 120 Hz Beat Saber range),
+		// then softly compress excess horizon toward 30 ms to prevent curved-motion overshoot
+		// and physics-hand oscillation in high-pipeline-latency games (e.g. UE4).
+		float dt_eff = dt;
+		if (is_controller and dt > 0.018f)
+		{
+			constexpr float knee = 0.018f;
+			constexpr float tau = 0.012f;
+			dt_eff = knee + tau * (1.0f - std::exp(-(dt - knee) / tau));
+		}
+		if (res.relation_flags & XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT)
+			res.pose.position = res.pose.position + res.linear_velocity * dt_eff;
+		if (res.relation_flags & XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT)
+		{
+			xrt_vec3 dtheta = res.angular_velocity * dt_eff;
+			xrt_quat dq;
+			math_quat_exp_so3(&dtheta, &dq);
+			// OpenXR angular_velocity is in baseSpace (world frame) => left-multiply dq * q
+			map_quat(res.pose.orientation) = map_quat(dq) * map_quat(res.pose.orientation);
+			math_quat_normalize(&res.pose.orientation);
+		}
+		if (device == device_id::HEAD)
+		{
+			static XrTime last_head_log_ns = 0;
+			XrTime now_ns = os_monotonic_get_ns();
+			if (now_ns - last_head_log_ns > 2'000'000'000)
+			{
+				last_head_log_ns = now_ns;
+				U_LOG_I("head_pred: dt=%.2fms prod_age=%.2fms sample_pred=%.2fms lin_v=%d ang_v=%d",
+				        dt * 1000.0f,
+				        (now_ns - newest->production_timestamp) * 1e-6,
+				        (newest->timestamp - newest->production_timestamp) * 1e-6,
+				        bool(res.relation_flags & XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT),
+				        bool(res.relation_flags & XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT));
+			}
+		}
+		if (device == device_id::LEFT_GRIP)
+		{
+			static XrTime last_log_ns = 0;
+			XrTime now_ns = os_monotonic_get_ns();
+			if (now_ns - last_log_ns > 2'000'000'000)
+			{
+				last_log_ns = now_ns;
+				U_LOG_I("ctrl_pred(L): dt=%.2fms (eff=%.2fms) prod_age=%.2fms sample_pred=%.2fms lin_v=%d ang_v=%d",
+				        dt * 1000.0f,
+				        dt_eff * 1000.0f,
+				        (now_ns - newest->production_timestamp) * 1e-6,
+				        (newest->timestamp - newest->production_timestamp) * 1e-6,
+				        bool(res.relation_flags & XRT_SPACE_RELATION_LINEAR_VELOCITY_VALID_BIT),
+				        bool(res.relation_flags & XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT));
+			}
+		}
+		return {newest->production_timestamp, res};
+	}
 
 	xrt_space_relation ret{};
 	auto flags = [&](int f) {

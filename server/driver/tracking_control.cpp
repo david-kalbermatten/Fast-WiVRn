@@ -81,8 +81,27 @@ void wivrn::tracking_control::resolve(XrDuration frame_time, XrDuration latency)
 				step = 3'000'000;
 				break;
 
-			// High frequency polling for those
-			case device_id::HEAD:
+			// High frequency polling for head (true 500 Hz across the full frame period,
+			// full headset prediction) so HEAD never hits a 6-8 ms blackout gap.
+			case device_id::HEAD: {
+				step = 2'000'000;
+				int64_t min_p = std::clamp(req.min_prediction + latency, 0l, max_extrapolation_ns);
+				int64_t max_p = std::clamp(req.max_prediction + latency, 0l, max_extrapolation_ns);
+				int64_t end_p = std::max(max_p + step, min_p + frame_time);
+				for (int64_t t = min_p; t < end_p; t += step)
+				{
+					res.pattern.push_back({
+					        .device = device_id::HEAD,
+					        .prediction_ns = t,
+					});
+				}
+				continue;
+			}
+
+			// High frequency 500 Hz polling for controllers in the runtime's unclamped sweet spot
+			// (~1 frame_time .. 2*frame_time, e.g. 8.3..16.3 ms at 120 Hz): avoids both the
+			// 0ms->8ms wrap discontinuity and headset clamping past ~20 ms, while cutting
+			// server-side linear extrapolation dt by a full frame period.
 			case device_id::LEFT_GRIP:
 			case device_id::LEFT_AIM:
 			case device_id::LEFT_PALM:
@@ -90,9 +109,19 @@ void wivrn::tracking_control::resolve(XrDuration frame_time, XrDuration latency)
 			case device_id::RIGHT_AIM:
 			case device_id::RIGHT_PALM:
 			case device_id::LEFT_PINCH_POSE:
-			case device_id::RIGHT_PINCH_POSE:
-				step = 3'000'000;
-				break;
+			case device_id::RIGHT_PINCH_POSE: {
+				step = 2'000'000;
+				int64_t req_pred = std::clamp(req.min_prediction + latency, 0l, max_extrapolation_ns);
+				int64_t base_pred = std::min<int64_t>({req_pred, frame_time, 12'000'000});
+				for (int64_t t = base_pred; t < base_pred + frame_time; t += step)
+				{
+					res.pattern.push_back({
+					        .device = device_id(device),
+					        .prediction_ns = t,
+					});
+				}
+				continue;
+			}
 
 			// Face tracking can't extrapolate
 			case device_id::FACE:
