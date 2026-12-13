@@ -1,0 +1,162 @@
+diff --git a/src/xrt/compositor/util/comp_semaphore.c b/src/xrt/compositor/util/comp_semaphore.c
+index 5563d1b7c..b94c1521d 100644
+--- a/src/xrt/compositor/util/comp_semaphore.c
++++ b/src/xrt/compositor/util/comp_semaphore.c
+@@ -7,10 +7,13 @@
+  * @ingroup comp_util
+  */
+ 
++#include "os/os_time.h"
+ #include "util/u_handles.h"
+ 
+ #include "util/comp_semaphore.h"
+ 
++#include <limits.h>
++
+ 
+ /*
+  *
+@@ -34,6 +37,41 @@ semaphore_wait(struct xrt_compositor_semaphore *xcsem, uint64_t value, uint64_t
+ 	    .pValues = &value,
+ 	};
+ 
++	if (csem->poll_wait) {
++		int64_t deadline = (timeout_ns == UINT64_MAX || timeout_ns > (uint64_t)(INT64_MAX / 2))
++		                       ? INT64_MAX
++		                       : os_monotonic_get_ns() + (int64_t)timeout_ns;
++		for (;;) {
++			if (vk->vkGetSemaphoreCounterValue != NULL) {
++				uint64_t current = 0;
++				ret = vk->vkGetSemaphoreCounterValue(vk->device, csem->semaphore, &current);
++				if (ret != VK_SUCCESS) {
++					VK_ERROR(vk, "vkGetSemaphoreCounterValue: %s", vk_result_string(ret));
++					return XRT_ERROR_VULKAN;
++				}
++				if (current >= value) {
++					return XRT_SUCCESS;
++				}
++			} else {
++				ret = vk->vkWaitSemaphores(vk->device, &wait_info, 0);
++				if (ret == VK_SUCCESS) {
++					return XRT_SUCCESS;
++				}
++				if (ret != VK_TIMEOUT) {
++					VK_ERROR(vk, "vkWaitSemaphores: %s", vk_result_string(ret));
++					return XRT_ERROR_VULKAN;
++				}
++			}
++
++			int64_t now = os_monotonic_get_ns();
++			if (now >= deadline) {
++				return XRT_TIMEOUT;
++			}
++			int64_t remaining = deadline - now;
++			os_nanosleep(remaining < 200000 ? remaining : 200000);
++		}
++	}
++
+ 	ret = vk->vkWaitSemaphores( //
+ 	    vk->device,             // device
+ 	    &wait_info,             // pWaitInfo
+@@ -107,6 +145,12 @@ comp_semaphore_create(struct vk_bundle *vk,
+ 	csem->semaphore = semaphore;
+ 	csem->handle = handle;
+ 	csem->vk = vk;
++	csem->poll_wait = false;
++	if (vk->physical_device != VK_NULL_HANDLE && vk->vkGetPhysicalDeviceProperties != NULL) {
++		VkPhysicalDeviceProperties props;
++		vk->vkGetPhysicalDeviceProperties(vk->physical_device, &props);
++		csem->poll_wait = (props.vendorID == 0x10DE);
++	}
+ 
+ 	*out_xcsem = &csem->base;
+ 	*out_handle = handle;
+diff --git a/src/xrt/compositor/util/comp_semaphore.h b/src/xrt/compositor/util/comp_semaphore.h
+index 3864a6ce3..05ecb31c2 100644
+--- a/src/xrt/compositor/util/comp_semaphore.h
++++ b/src/xrt/compositor/util/comp_semaphore.h
+@@ -40,6 +40,12 @@ struct comp_semaphore
+ 	 * because the platform may be required by the platform.
+ 	 */
+ 	xrt_graphics_sync_handle_t handle;
++
++	/*!
++	 * Work around NVIDIA Linux driver 10 ms sleep bubble on wait-before-signal
++	 * external timeline semaphores by polling with short sleeps.
++	 */
++	bool poll_wait;
+ };
+ 
+ 
+diff --git a/src/xrt/compositor/util/comp_sync.c b/src/xrt/compositor/util/comp_sync.c
+index 6a4ffb833..cbe96db32 100644
+--- a/src/xrt/compositor/util/comp_sync.c
++++ b/src/xrt/compositor/util/comp_sync.c
+@@ -9,12 +9,14 @@
+ 
+ #include "xrt/xrt_config_os.h"
+ 
++#include "os/os_time.h"
+ #include "util/u_misc.h"
+ #include "util/u_handles.h"
+ #include "util/u_trace_marker.h"
+ 
+ #include "util/comp_sync.h"
+ 
++#include <limits.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+@@ -39,6 +41,8 @@ struct fence
+ 	struct vk_bundle *vk;
+ 
+ 	VkFence fence;
++
++	bool poll_wait;
+ };
+ 
+ 
+@@ -61,6 +65,30 @@ fence_wait(struct xrt_compositor_fence *xcf, uint64_t timeout)
+ 		return XRT_SUCCESS;
+ 	}
+ 
++	if (f->poll_wait) {
++		int64_t deadline = (timeout == UINT64_MAX || timeout > (uint64_t)(INT64_MAX / 2))
++		                       ? INT64_MAX
++		                       : os_monotonic_get_ns() + (int64_t)timeout;
++		for (;;) {
++			VkResult ret = vk->vkGetFenceStatus != NULL
++			                   ? vk->vkGetFenceStatus(vk->device, f->fence)
++			                   : vk->vkWaitForFences(vk->device, 1, &f->fence, VK_TRUE, 0);
++			if (ret == VK_SUCCESS) {
++				return XRT_SUCCESS;
++			}
++			if (ret != VK_NOT_READY && ret != VK_TIMEOUT) {
++				VK_ERROR(vk, "vkGetFenceStatus/vkWaitForFences: %s", vk_result_string(ret));
++				return XRT_ERROR_VULKAN;
++			}
++			int64_t now = os_monotonic_get_ns();
++			if (now >= deadline) {
++				return XRT_TIMEOUT;
++			}
++			int64_t remaining = deadline - now;
++			os_nanosleep(remaining < 200000 ? remaining : 200000);
++		}
++	}
++
+ 	VkResult ret = vk->vkWaitForFences(vk->device, 1, &f->fence, VK_TRUE, timeout);
+ 	if (ret == VK_TIMEOUT) {
+ 		return XRT_TIMEOUT;
+@@ -116,6 +144,12 @@ comp_fence_import(struct vk_bundle *vk, xrt_graphics_sync_handle_t handle, struc
+ 	f->base.destroy = fence_destroy;
+ 	f->fence = fence;
+ 	f->vk = vk;
++	f->poll_wait = false;
++	if (vk->physical_device != VK_NULL_HANDLE && vk->vkGetPhysicalDeviceProperties != NULL) {
++		VkPhysicalDeviceProperties props;
++		vk->vkGetPhysicalDeviceProperties(vk->physical_device, &props);
++		f->poll_wait = (props.vendorID == 0x10DE);
++	}
+ 
+ 	*out_xcf = &f->base;
+ 
