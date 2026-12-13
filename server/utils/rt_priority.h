@@ -1,6 +1,6 @@
 /*
  * WiVRn VR streaming
- * Real-time CPU thread scheduling helper (SCHED_FIFO or fork-safe libdbus rtkit fallback)
+ * Real-time CPU thread scheduling helper (SCHED_FIFO, Flatpak Realtime portal, or rtkit fallback)
  */
 
 #pragma once
@@ -36,6 +36,7 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 	if (rt_disabled)
 		return false;
 
+	const uint64_t pid = static_cast<uint64_t>(getpid());
 	const uint64_t tid = static_cast<uint64_t>(syscall(SYS_gettid));
 
 	// 1. Try direct SCHED_FIFO first (succeeds when cap_sys_nice or RLIMIT_RTPRIO is granted).
@@ -50,16 +51,25 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 		}
 	}
 
-	// 2. Fall back to rtkit-daemon via a private libdbus-1 connection (safe after fork()).
+	// 2. Inside Flatpak, PID/TIDs live in a container namespace so direct rtkit fails with ENOENT;
+	// use the session-bus XDG Realtime portal (which translates sandbox PIDs/TIDs to host TIDs).
+	// On native hosts, talk to rtkit-daemon directly on the system bus.
+	const bool in_flatpak = (access("/.flatpak-info", F_OK) == 0);
+	const DBusBusType bus_type = in_flatpak ? DBUS_BUS_SESSION : DBUS_BUS_SYSTEM;
+	const char * bus_name = in_flatpak ? "org.freedesktop.portal.Desktop" : "org.freedesktop.RealtimeKit1";
+	const char * obj_path = in_flatpak ? "/org/freedesktop/portal/desktop" : "/org/freedesktop/RealtimeKit1";
+	const char * iface_name = in_flatpak ? "org.freedesktop.portal.Realtime" : "org.freedesktop.RealtimeKit1";
+	const char * backend_label = in_flatpak ? "portal-rt" : "rtkit";
+
 	static std::mutex rtkit_mutex;
 	std::lock_guard lock(rtkit_mutex);
 
 	DBusError err;
 	dbus_error_init(&err);
-	DBusConnection * bus = dbus_bus_get_private(DBUS_BUS_SYSTEM, &err);
+	DBusConnection * bus = dbus_bus_get_private(bus_type, &err);
 	if (not bus)
 	{
-		U_LOG_W("rt_priority: '%s' system D-Bus unavailable: %s", thread_name, err.message ? err.message : "unknown");
+		U_LOG_W("rt_priority: '%s' %s D-Bus unavailable: %s", thread_name, backend_label, err.message ? err.message : "unknown");
 		dbus_error_free(&err);
 		return false;
 	}
@@ -72,14 +82,13 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 
 	auto get_prop = [&](const char * prop_name, int64_t fallback) -> int64_t {
 		DBusMessage * msg = dbus_message_new_method_call(
-		        "org.freedesktop.RealtimeKit1",
-		        "/org/freedesktop/RealtimeKit1",
+		        bus_name,
+		        obj_path,
 		        "org.freedesktop.DBus.Properties",
 		        "Get");
 		if (not msg)
 			return fallback;
-		const char * iface = "org.freedesktop.RealtimeKit1";
-		dbus_message_append_args(msg, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop_name, DBUS_TYPE_INVALID);
+		dbus_message_append_args(msg, DBUS_TYPE_STRING, &iface_name, DBUS_TYPE_STRING, &prop_name, DBUS_TYPE_INVALID);
 		DBusError perr;
 		dbus_error_init(&perr);
 		DBusMessage * reply = dbus_connection_send_with_reply_and_block(bus, msg, 1000, &perr);
@@ -143,16 +152,17 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 			}
 		}
 
-		DBusMessage * msg = dbus_message_new_method_call(
-		        "org.freedesktop.RealtimeKit1",
-		        "/org/freedesktop/RealtimeKit1",
-		        "org.freedesktop.RealtimeKit1",
-		        "MakeThreadRealtime");
+		const char * method = in_flatpak ? "MakeThreadRealtimeWithPID" : "MakeThreadRealtime";
+		DBusMessage * msg = dbus_message_new_method_call(bus_name, obj_path, iface_name, method);
 		if (msg)
 		{
+			dbus_uint64_t dpid = pid;
 			dbus_uint64_t dtid = tid;
 			dbus_uint32_t dprio = static_cast<dbus_uint32_t>(max_rt_prio);
-			dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_UINT32, &dprio, DBUS_TYPE_INVALID);
+			if (in_flatpak)
+				dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dpid, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_UINT32, &dprio, DBUS_TYPE_INVALID);
+			else
+				dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_UINT32, &dprio, DBUS_TYPE_INVALID);
 			DBusError cerr;
 			dbus_error_init(&cerr);
 			DBusMessage * reply = dbus_connection_send_with_reply_and_block(bus, msg, 1000, &cerr);
@@ -160,12 +170,12 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 			if (reply)
 			{
 				dbus_message_unref(reply);
-				U_LOG_I("rt_priority: '%s' (tid %lu) -> rtkit SCHED_RR prio %u", thread_name, (unsigned long)tid, dprio);
+				U_LOG_I("rt_priority: '%s' (tid %lu) -> %s SCHED_RR prio %u", thread_name, (unsigned long)tid, backend_label, dprio);
 				ok = true;
 			}
 			else
 			{
-				U_LOG_W("rt_priority: '%s' MakeThreadRealtime failed: %s", thread_name, cerr.message ? cerr.message : "unknown");
+				U_LOG_W("rt_priority: '%s' %s failed: %s", thread_name, method, cerr.message ? cerr.message : "unknown");
 				dbus_error_free(&cerr);
 			}
 		}
@@ -174,15 +184,16 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 	if (not ok)
 	{
 		const dbus_int32_t min_nice = static_cast<dbus_int32_t>(std::clamp<int64_t>(get_prop("MinNiceLevel", -15), -20, 0));
-		DBusMessage * msg = dbus_message_new_method_call(
-		        "org.freedesktop.RealtimeKit1",
-		        "/org/freedesktop/RealtimeKit1",
-		        "org.freedesktop.RealtimeKit1",
-		        "MakeThreadHighPriority");
+		const char * method = in_flatpak ? "MakeThreadHighPriorityWithPID" : "MakeThreadHighPriority";
+		DBusMessage * msg = dbus_message_new_method_call(bus_name, obj_path, iface_name, method);
 		if (msg)
 		{
+			dbus_uint64_t dpid = pid;
 			dbus_uint64_t dtid = tid;
-			dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_INT32, &min_nice, DBUS_TYPE_INVALID);
+			if (in_flatpak)
+				dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dpid, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_INT32, &min_nice, DBUS_TYPE_INVALID);
+			else
+				dbus_message_append_args(msg, DBUS_TYPE_UINT64, &dtid, DBUS_TYPE_INT32, &min_nice, DBUS_TYPE_INVALID);
 			DBusError cerr;
 			dbus_error_init(&cerr);
 			DBusMessage * reply = dbus_connection_send_with_reply_and_block(bus, msg, 1000, &cerr);
@@ -190,12 +201,12 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 			if (reply)
 			{
 				dbus_message_unref(reply);
-				U_LOG_I("rt_priority: '%s' (tid %lu) -> rtkit nice %d", thread_name, (unsigned long)tid, min_nice);
+				U_LOG_I("rt_priority: '%s' (tid %lu) -> %s nice %d", thread_name, (unsigned long)tid, backend_label, min_nice);
 				ok = true;
 			}
 			else
 			{
-				U_LOG_W("rt_priority: '%s' MakeThreadHighPriority failed: %s", thread_name, cerr.message ? cerr.message : "unknown");
+				U_LOG_W("rt_priority: '%s' %s failed: %s", thread_name, method, cerr.message ? cerr.message : "unknown");
 				dbus_error_free(&cerr);
 			}
 		}
