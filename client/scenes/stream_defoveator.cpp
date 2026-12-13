@@ -25,6 +25,7 @@
 #include "vk/shader.h"
 #include "vk/specialization_constants.h"
 #include <array>
+#include <numeric>
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
 #include <vk_mem_alloc.h>
@@ -45,6 +46,7 @@ struct vert_pc
 	glm::ivec4 a_rect;
 	std::array<float, 4> scale;
 	std::array<float, 4> bias;
+	glm::vec2 rgb_u_bounds;
 };
 
 void stream_defoveator::ensure_vertices(size_t num_vertices)
@@ -303,6 +305,7 @@ static size_t required_vertices(const wivrn::to_headset::foveation_parameter & p
 
 void stream_defoveator::defoveate(vk::raii::CommandBuffer & command_buffer,
                                   const std::array<wivrn::to_headset::foveation_parameter, 2> & foveation,
+                                  const std::array<XrExtent2Di, 2> & output_extents,
                                   const std::array<input, 2> & inputs,
                                   std::array<float, 4> scale,
                                   std::array<float, 4> bias,
@@ -322,22 +325,6 @@ void stream_defoveator::defoveate(vk::raii::CommandBuffer & command_buffer,
 		assert(py.size() % 2 == 1);
 		const int n_ratio_y = (py.size() - 1) / 2;
 		const int n_ratio_x = (px.size() - 1) / 2;
-
-		command_buffer.setScissor(
-		        0,
-		        vk::Rect2D{
-		                .extent = {.width = uint32_t(out_size.width), .height = uint32_t(out_size.height)},
-		        });
-		command_buffer.setViewport(
-		        0,
-		        vk::Viewport{
-		                .x = 0,
-		                .y = 0,
-		                .width = float(out_size.width),
-		                .height = float(out_size.height),
-		                .minDepth = 0,
-		                .maxDepth = 1,
-		        });
 
 		glm::uvec2 in(0);
 		glm::vec2 out(-0.5 * out_size.width, -0.5 * out_size.height); // pixel coordinates
@@ -417,6 +404,14 @@ void stream_defoveator::defoveate(vk::raii::CommandBuffer & command_buffer,
 		        },
 		};
 
+		const float eye_encoded_w = float(std::accumulate(foveation[view].x.begin(), foveation[view].x.end(), 0u));
+		const bool is_sbs = input.rect_rgb.extent.width > 0 and eye_encoded_w > 0.0f and float(input.rect_rgb.extent.width) >= 1.5f * eye_encoded_w;
+		const float inv_w = input.rect_rgb.extent.width > 0 ? (1.0f / float(input.rect_rgb.extent.width)) : 0.0f;
+		const glm::vec2 u_bounds = is_sbs
+		        ? glm::vec2{(float(input.rect_rgb.offset.x) + 0.5f) * inv_w,
+		                    (float(input.rect_rgb.offset.x) + eye_encoded_w - 0.5f) * inv_w}
+		        : glm::vec2{0.0f, 1.0f};
+
 		vert_pc pc{
 		        .rgb_rect = glm::ivec4(input.rect_rgb.offset.x,
 		                               input.rect_rgb.offset.y,
@@ -428,11 +423,29 @@ void stream_defoveator::defoveate(vk::raii::CommandBuffer & command_buffer,
 		                             input.rect_a.extent.height),
 		        .scale = scale,
 		        .bias = bias,
+		        .rgb_u_bounds = u_bounds,
 		};
 
 		device.updateDescriptorSets(descriptor_writes, {});
 
 		command_buffer.beginRenderPass(begin_info, vk::SubpassContents::eInline);
+		const uint32_t vp_w = output_extents[view].width > 0 ? uint32_t(output_extents[view].width) : output_extent.width;
+		const uint32_t vp_h = output_extents[view].height > 0 ? uint32_t(output_extents[view].height) : output_extent.height;
+		command_buffer.setScissor(
+		        0,
+		        vk::Rect2D{
+		                .extent = {.width = vp_w, .height = vp_h},
+		        });
+		command_buffer.setViewport(
+		        0,
+		        vk::Viewport{
+		                .x = 0,
+		                .y = 0,
+		                .width = float(vp_w),
+		                .height = float(vp_h),
+		                .minDepth = 0,
+		                .maxDepth = 1,
+		        });
 		command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline.pipeline);
 		command_buffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *pipeline.layout, 0, pipeline.ds, {});
 		command_buffer.pushConstants<vert_pc>(*pipeline.layout, vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 0, pc);

@@ -253,18 +253,22 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 
 		const auto & config = application::get_config();
 
+		uint32_t native_w = 0;
+		uint32_t native_h = 0;
 		{
 			auto view = self->system.stereo_view();
 			view = application::get_hmd_traits().override_view(view);
+			native_w = view.recommendedImageRectWidth;
+			native_h = view.recommendedImageRectHeight;
 
-			info.render_eye_width = view.recommendedImageRectWidth * config.resolution_scale;
-			info.render_eye_height = view.recommendedImageRectHeight * config.resolution_scale;
+			info.render_eye_width = native_w * config.resolution_scale;
+			info.render_eye_height = native_h * config.resolution_scale;
 		}
 
 		{
 			auto scale = config.get_stream_scale();
-			info.stream_eye_width = info.render_eye_width * scale;
-			info.stream_eye_height = info.render_eye_height * scale;
+			info.stream_eye_width = std::min<uint16_t>(info.render_eye_width, uint16_t(native_w * scale));
+			info.stream_eye_height = std::min<uint16_t>(info.render_eye_height, uint16_t(native_h * scale));
 		}
 
 		if (self->instance.has_extension(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME))
@@ -631,7 +635,10 @@ void scenes::stream::push_blit_handle(shard_accumulator * decoder, std::shared_p
 			std::swap(handle, decoders[stream].latest_frames[handle->feedback.frame_index % decoders[stream].latest_frames.size()]);
 		}
 
-		if (state_ != state::streaming and not(decoders[0].empty() or decoders[1].empty()))
+		const bool stream_ready = sbs_mode
+		        ? not decoders[0].empty()
+		        : not(decoders[0].empty() or decoders[1].empty());
+		if (state_ != state::streaming and stream_ready)
 		{
 			set_state(state::streaming);
 			spdlog::info("Stream scene ready at t={}", instance.now());
@@ -659,47 +666,66 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 	if (decoders.empty())
 		return {};
 	std::unique_lock lock(frames_mutex);
+	const bool low_latency = application::get_config().low_latency_display;
+
+	auto collect_common = [&](inplace_vector<shard_accumulator::blit_handle *, decoder_count> & out, bool & out_alpha) {
+		out.clear();
+		out_alpha = decoders[0].latest_frames[0] and decoders[0].latest_frames[0]->view_info.alpha;
+		for (size_t i = 0; i < view_count + out_alpha; ++i)
+		{
+			if (sbs_mode and i == 1)
+				continue;
+			if (i == 0)
+			{
+				for (const auto & h: decoders[i].latest_frames)
+					if (h)
+						out.push_back(h.get());
+			}
+			else
+			{
+				// clang-format off
+				erase_if(out,
+					[this, i](auto & left)
+					{
+						return std::ranges::none_of(
+							decoders[i].latest_frames,
+							[&left](auto & right)
+							{
+								return right and left->feedback.frame_index == right->feedback.frame_index;
+							});
+					});
+				// clang-format on
+			}
+		}
+	};
+
 	inplace_vector<shard_accumulator::blit_handle *, decoder_count> common_frames;
-	const bool alpha = decoders[0].latest_frames[0] and decoders[0].latest_frames[0]->view_info.alpha;
-	for (size_t i = 0; i < view_count + alpha; ++i)
-	{
-		if (i == 0)
-		{
-			for (const auto & h: decoders[i].latest_frames)
-				if (h)
-					common_frames.push_back(h.get());
-		}
-		else
-		{
-			// clang-format off
-			erase_if(common_frames,
-				[this, i](auto & left)
-				{
-					return std::ranges::none_of(
-						decoders[i].latest_frames,
-						[&left](auto & right)
-						{
-							return right and left->feedback.frame_index == right->feedback.frame_index;
-						});
-				});
-			// clang-format on
-		}
-	}
+	bool alpha = false;
+	collect_common(common_frames, alpha);
+
 	std::array<std::shared_ptr<shard_accumulator::blit_handle>, decoder_count> result;
 	if (not common_frames.empty())
 	{
-		auto min = std::ranges::min_element(common_frames,
-		                                    std::ranges::less{},
-		                                    [display_time](auto frame) {
-			                                    if (not frame)
-				                                    return std::numeric_limits<XrTime>::max();
-			                                    return std::abs(frame->view_info.display_time - display_time);
-		                                    });
+		auto picked = low_latency
+		        ? std::ranges::max_element(common_frames,
+		                                   std::ranges::less{},
+		                                   [](auto frame) {
+			                                   return frame ? frame->feedback.frame_index : uint64_t(0);
+		                                   })
+		        : std::ranges::min_element(common_frames,
+		                                   std::ranges::less{},
+		                                   [display_time](auto frame) {
+			                                   if (not frame)
+				                                   return std::numeric_limits<XrTime>::max();
+			                                   return std::abs(frame->view_info.display_time - display_time);
+		                                   });
 
-		assert(*min);
-		auto frame_index = (*min)->feedback.frame_index;
+		assert(*picked);
+		auto frame_index = (*picked)->feedback.frame_index;
 		for (auto [i, decoder]: utils::enumerate(decoders))
 		{
+			if (sbs_mode and i == 1)
+				continue;
 			if (alpha or i < view_count)
 				result[i] = decoder.frame(frame_index);
 		}
@@ -722,16 +748,24 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 
 		for (auto [i, decoder]: utils::enumerate(decoders))
 		{
+			if (sbs_mode and i == 1)
+				continue;
 			if (alpha or i < view_count)
 			{
-				auto min = std::ranges::min_element(decoder.latest_frames,
-				                                    std::ranges::less{},
-				                                    [display_time](auto frame) {
-					                                    if (not frame)
-						                                    return std::numeric_limits<XrTime>::max();
-					                                    return std::abs(frame->view_info.display_time - display_time);
-				                                    });
-				result[i] = *min;
+				auto picked = low_latency
+				        ? std::ranges::max_element(decoder.latest_frames,
+				                                   std::ranges::less{},
+				                                   [](const auto & frame) {
+					                                   return frame ? frame->feedback.frame_index : uint64_t(0);
+				                                   })
+				        : std::ranges::min_element(decoder.latest_frames,
+				                                   std::ranges::less{},
+				                                   [display_time](const auto & frame) {
+					                                   if (not frame)
+						                                   return std::numeric_limits<XrTime>::max();
+					                                   return std::abs(frame->view_info.display_time - display_time);
+				                                   });
+				result[i] = *picked;
 			}
 		}
 	}
@@ -841,7 +875,7 @@ void scenes::stream::render(const XrFrameState & frame_state)
 	last_display_time = frame_state.predictedDisplayTime;
 
 	std::shared_lock lock(decoder_mutex);
-	if (not frame_state.shouldRender or decoders[0].empty() or decoders[1].empty() or state_ == state::shutdown)
+	if (not frame_state.shouldRender or decoders[0].empty() or (not sbs_mode and decoders[1].empty()) or state_ == state::shutdown)
 	{
 		// TODO: stop/restart video stream
 		session.begin_frame();
@@ -892,12 +926,15 @@ void scenes::stream::render(const XrFrameState & frame_state)
 	std::array<XrFovf, view_count> fov{};
 	std::array<bool, view_count> valid_fov{};
 	std::array<wivrn::to_headset::foveation_parameter, view_count> foveation;
-	std::array<XrExtent2Di, view_count> extents;
+	std::array<XrExtent2Di, view_count> extents{};
+	const auto native_view = application::get_hmd_traits().override_view(system.stereo_view());
+	const int32_t cap_w = int32_t(native_view.recommendedImageRectWidth);
+	const int32_t cap_h = int32_t(native_view.recommendedImageRectHeight);
 	int32_t max_width = 0;
 	int32_t max_height = 0;
 	for (size_t i = 0; i < view_count; ++i)
 	{
-		auto & blit_handle = current_blit_handles[i];
+		auto & blit_handle = current_blit_handles[sbs_mode ? 0 : i];
 		if (!blit_handle)
 			continue;
 
@@ -905,6 +942,12 @@ void scenes::stream::render(const XrFrameState & frame_state)
 		valid_fov[i] = true;
 		foveation[i] = blit_handle->view_info.foveation[i];
 		extents[i] = stream_defoveator::defoveated_size(foveation[i]);
+		if (extents[i].width > cap_w || extents[i].height > cap_h)
+		{
+			double s = std::min(double(cap_w) / extents[i].width, double(cap_h) / extents[i].height);
+			extents[i].width = std::max<int32_t>(1, int32_t(std::lround(extents[i].width * s)));
+			extents[i].height = std::max<int32_t>(1, int32_t(std::lround(extents[i].height * s)));
+		}
 		max_width = std::max(max_width, extents[i].width);
 		max_height = std::max(max_height, extents[i].height);
 	}
@@ -1000,22 +1043,45 @@ void scenes::stream::render(const XrFrameState & frame_state)
 
 		if (i < view_count)
 		{
-			foveation[i] = blit_handle->view_info.foveation[i];
-			pose[i] = blit_handle->view_info.pose[i];
-			fov[i] = blit_handle->view_info.fov[i];
-			// colour image
-			images[i] = {
-			        .rgb = blit_handle->image_view,
-			        .sampler_rgb = decoders[i].decoder->sampler(),
-			        .rect_rgb = {
-			                .extent = blit_handle->extent,
-			        },
-			        .layout_rgb = blit_handle->current_layout,
-			};
+			if (sbs_mode)
+			{
+				const int32_t eye_w = int32_t(video_stream_description->width / 2);
+				for (size_t j = 0; j < view_count; ++j)
+				{
+					foveation[j] = blit_handle->view_info.foveation[j];
+					pose[j] = blit_handle->view_info.pose[j];
+					fov[j] = blit_handle->view_info.fov[j];
+					images[j] = {
+					        .rgb = blit_handle->image_view,
+					        .sampler_rgb = decoders[0].decoder->sampler(),
+					        .rect_rgb = {
+					                .offset = {.x = int32_t(j) * eye_w, .y = 0},
+					                .extent = blit_handle->extent,
+					        },
+					        .layout_rgb = blit_handle->current_layout,
+					};
+				}
+			}
+			else
+			{
+				foveation[i] = blit_handle->view_info.foveation[i];
+				pose[i] = blit_handle->view_info.pose[i];
+				fov[i] = blit_handle->view_info.fov[i];
+				// colour image
+				images[i] = {
+				        .rgb = blit_handle->image_view,
+				        .sampler_rgb = decoders[i].decoder->sampler(),
+				        .rect_rgb = {
+				                .extent = blit_handle->extent,
+				        },
+				        .layout_rgb = blit_handle->current_layout,
+				};
+			}
 		}
 		else
 		{
 			// alpha image, must set for each view
+			const int32_t eye_w = int32_t(sbs_mode ? video_stream_description->width / 2 : video_stream_description->width);
 			for (int j = 0; j < view_count; ++j)
 			{
 				images[j].a = blit_handle->image_view;
@@ -1023,7 +1089,7 @@ void scenes::stream::render(const XrFrameState & frame_state)
 				images[j].rect_a = vk::Rect2D{
 				        // in full size pixels
 				        .offset = {
-				                .x = j * video_stream_description->width,
+				                .x = j * eye_w,
 				        },
 				        .extent = {
 				                .width = blit_handle->extent.width * 2,
@@ -1080,6 +1146,7 @@ void scenes::stream::render(const XrFrameState & frame_state)
 
 		defoveator->defoveate(command_buffer,
 		                      foveation,
+		                      extents,
 		                      images,
 		                      {scale, scale, scale, 1.},
 		                      {bias, bias, bias, 0.},
@@ -1314,11 +1381,17 @@ void scenes::stream::setup(const to_headset::video_stream_description & descript
 	std::unique_lock lock(decoder_mutex);
 	if (video_stream_description == description)
 		return;
-	spdlog::info("Creating decoders, size {}x{}", description.width, description.height);
+	sbs_mode = (description.codec[0] != wivrn::video_codec::raw and description.codec[1] == wivrn::video_codec::raw);
+	spdlog::info("Creating decoders, size {}x{} (sbs={})", description.width, description.height, sbs_mode);
 	video_stream_description = description;
 
 	for (const auto & [stream_index, item]: utils::enumerate(decoders))
 	{
+		if (sbs_mode and stream_index == 1)
+		{
+			item = accumulator_images{};
+			continue;
+		}
 		item = accumulator_images{
 		        .decoder = std::make_unique<shard_accumulator>(device, physical_device, instance, queue_family_index, description, weak_from_this(), stream_index),
 		};

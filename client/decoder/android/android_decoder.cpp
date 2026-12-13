@@ -113,7 +113,8 @@ decoder::decoder(
 {
 	spdlog::info("hbm_mutex.native_handle() = {}", (void *)hbm_mutex.native_handle());
 
-	auto width = description.width;
+	const bool sbs_mode = description.codec[0] != wivrn::video_codec::raw and description.codec[1] == wivrn::video_codec::raw;
+	auto width = (stream_index == 2 and sbs_mode) ? description.width / 2 : description.width;
 	auto height = description.height / (stream_index == 2 ? 2 : 1);
 
 	AImageReader * ir;
@@ -136,11 +137,14 @@ decoder::decoder(
 	{
 		AMediaFormat_ptr format(AMediaFormat_new());
 		AMediaFormat_setString(format.get(), AMEDIAFORMAT_KEY_MIME, mime(description.codec[stream_index]));
-		// AMediaFormat_setInt32(format.get(), "vendor.qti-ext-dec-low-latency.enable", 1); // Qualcomm low
-		// latency mode
+		AMediaFormat_setInt32(format.get(), "vendor.qti-ext-dec-low-latency.enable", 1);
+		AMediaFormat_setInt32(format.get(), "vendor.qti-ext-dec-picture-order.enable", 1);
+		AMediaFormat_setInt32(format.get(), "low-latency", 1);
 		AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_WIDTH, width);
 		AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_HEIGHT, height);
-		AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_OPERATING_RATE, std::ceil(description.frame_rate));
+		// Request max operating rate (1000 fps) so Qualcomm Venus VDEC stays at peak OPP
+		// clock rather than scaling down to power-saving clocks between 120 Hz frames.
+		AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_OPERATING_RATE, std::max<int32_t>(1000, std::ceil(description.frame_rate)));
 		AMediaFormat_setInt32(format.get(), AMEDIAFORMAT_KEY_PRIORITY, 0);
 
 		media_codec.reset(AMediaCodec_createDecoderByType(mime(description.codec[stream_index])));
