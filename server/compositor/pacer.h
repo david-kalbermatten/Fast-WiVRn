@@ -53,11 +53,17 @@ private:
 
 	int64_t mean_wake_up_to_present_ns = 1'000'000;
 	int64_t safe_present_to_decoded_ns = 0;
+	int64_t early_steal_cap_ns = 0;
 	int64_t mean_render_to_display_ns = 0;
 
 	int64_t last_wake_up_ns = 0;
 
 	u_var_draggable_f32 client_margin_ms;
+	bool bypass_pacer = false;
+	u_var_draggable_f32 fixed_pipeline_ms;
+	float percentile = 80.0f;
+	float max_safe_ms = 12.0f;
+	int64_t wake_margin_ns = 1'000'000;
 
 	struct frame_time
 	{
@@ -73,6 +79,11 @@ private:
 	std::jthread worker;
 
 	std::array<frame_info, 8> in_flight_frames;
+	uint32_t hmd_frames = 0;
+	uint32_t hmd_repeated = 0;
+	uint32_t hmd_dropped = 0;
+	uint32_t hmd_early = 0;
+	int64_t hmd_drop_max_dec_ns = 0;
 
 public:
 	pacer(uint64_t frame_duration);
