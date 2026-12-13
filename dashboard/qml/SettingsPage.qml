@@ -178,6 +178,43 @@ Kirigami.ScrollablePage {
                 }
             }
 
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+            }
+
+            Kirigami.Heading {
+                text: i18n("Latency tuning")
+                level: 2
+                type: Kirigami.Heading.Type.Primary
+            }
+            RowLayout {
+                Controls.CheckBox {
+                    id: single_stream_sbs
+                    text: i18n("Side-by-side single-stream encoding")
+                }
+                Kirigami.ContextualHelpButton {
+                    toolTipText: i18n("Encode both eyes as a single wide side-by-side stream instead of two separate eye streams.\nLowers per-stream overhead at high resolutions; requires a client and encoder that support the wide format.")
+                }
+            }
+            RowLayout {
+                Controls.CheckBox {
+                    id: raw_tracking
+                    text: i18n("Raw tracking fast path")
+                }
+                Kirigami.ContextualHelpButton {
+                    toolTipText: i18n("Feed freshly captured headset poses and IMU samples directly into prediction instead of the buffered tracking pipeline.\nReduces tracking-to-photon latency, notably for 500 Hz controllers.")
+                }
+            }
+            RowLayout {
+                Controls.CheckBox {
+                    id: disable_foveation
+                    text: i18n("Disable foveated encoding")
+                }
+                Kirigami.ContextualHelpButton {
+                    toolTipText: i18n("Stream the full-resolution image without foveated encoding.\nRemoves headset-side foveation GPU work; pairs well with PC-side sharpening.")
+                }
+            }
+
             Controls.CheckBox {
                 id: adb_custom
                 Layout.row: 0
@@ -341,6 +378,9 @@ Kirigami.ScrollablePage {
         }
         Settings.lhStickDeadzone = lh_stick_deadzone.value;
         Settings.hidForwarding = hid_forwarding.checked;
+        Settings.singleStreamSbs = single_stream_sbs.checked;
+        Settings.rawTracking = raw_tracking.checked;
+        Settings.disableFoveation = disable_foveation.checked;
 
         DashboardSettings.auto_connect_usb = auto_connect_usb.checked;
     }
@@ -353,6 +393,9 @@ Kirigami.ScrollablePage {
         lh_max_extrapolation.value = Settings.lhMaxExtrapolation;
         lh_stick_deadzone.value = Settings.lhStickDeadzone;
         hid_forwarding.checked = Settings.hidForwarding;
+        single_stream_sbs.checked = Settings.singleStreamSbs;
+        raw_tracking.checked = Settings.rawTracking;
+        disable_foveation.checked = Settings.disableFoveation;
 
         auto_connect_usb.checked = DashboardSettings.auto_connect_usb;
 
