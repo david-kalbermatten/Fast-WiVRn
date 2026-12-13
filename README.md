@@ -9,18 +9,19 @@
 <h3 align="center">Low-latency, high-fluidity fork of WiVRn</h3>
 
 > [!IMPORTANT]
-> **Disclaimer:** Fast WiVRn is an independent, unofficial fork of [WiVRn](https://github.com/WiVRn/WiVRn) provided **as-is**, without warranty of any kind. It is not affiliated with or supported by the upstream WiVRn team — please open issues [here](https://github.com/david-kalbermatten/Fast-WiVRn/issues) rather than upstream.
+> **Disclaimer:** Fast WiVRn is an independent, unofficial fork of [WiVRn](https://github.com/WiVRn/WiVRn) provided **as-is**, without warranty of any kind. It is not affiliated with or supported by the upstream WiVRn team.
 >
-> These changes were developed and tuned on a **Pico 4 at 120 Hz** (RTX 4090 over USB-Ethernet), where they brought latency, frame pacing, and controller tracking responsiveness to a level comparable to **Virtual Desktop**. All pacing and tracking optimizations are designed to adapt across refresh rates and networks, though results may vary depending on your GPU, headset, and network setup.
+> These changes were developed and tuned on a **rooted Pico 4 at 120 Hz** (RTX 4090 over USB-Ethernet), where they brought latency, frame pacing, and controller tracking responsiveness to a level comparable to **Virtual Desktop**. All pacing and tracking optimizations are designed to adapt across refresh rates and networks, though results may vary depending on your GPU, headset, and network setup.
 
 # What's different in Fast WiVRn
 
+- **Low-latency pipeline enabled by default:** single-stream SBS, PC-side 5-tap CAS sharpening with foveation off, 500 Hz raw tracking, closed-loop adaptive pacing, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
 - **Fixes NVIDIA Linux 10 ms Vulkan fence/semaphore stalls** in Monado (`vkWaitForFences` / `vkWaitSemaphores`), which previously capped 120 Hz headsets to an effective 60 FPS with frame repeating/skipping.
-- **Single-stream side-by-side (SBS) video + dual-NVENC 2-strip P1 encoding** (10-bit HEVC) to eliminate left/right eye micro-asynchrony and reduce decode overhead, paired with **PC-side 5-tap CAS sharpening** (0 ms headset GPU cost) and optional foveation disable.
+- **Single-stream side-by-side (SBS) video + dual-NVENC 2-strip P1 encoding** (10-bit HEVC) to eliminate left/right eye micro-asynchrony and reduce decode overhead, paired with **PC-side 5-tap CAS sharpening** (0 ms headset GPU cost).
 - **Closed-loop adaptive pacer & asymmetric `app_pacer`:** tracks actual tail decode latencies (including late/evicted frames), adds a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric EMA to eliminate PC-side repeat/skip drops.
 - **500 Hz head & controller tracking** across the full frame period with controller velocity smoothing and 1-frame polling horizon to eliminate oscillation and judder.
 - **Real-time CPU (`rtkit SCHED_RR`) and GPU (`VK_KHR_global_priority`) scheduling** for compositor, encoder, and network threads.
-- **Side-by-side installation:** ships with its own Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`) and Android package suffix (`org.meumeu.wivrn.fast`) so it can be installed alongside stock WiVRn.
+- **Side-by-side installation with zero config collisions:** ships with its own Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package suffix (`org.meumeu.wivrn.fast`), and isolated XDG config/cache/state directory (`wivrn-fast`, configurable via `-DWIVRN_CONFIG_SUFFIX`).
 
 # About
 
@@ -174,9 +175,9 @@ If the server list is empty in the headset app:
 <details><summary>How do I see server logs when using the dashboard?</summary>
 
 - Click **Troubleshoot > Open server logs**
-- Or, navigate to `${XDG_STATE_HOME}/wivrn/wivrn-dashboard`
-  - In other words, on common setups, the dashboard writes logs to `~/.local/state/wivrn/wivrn-dashboard`
-  - For Fast WiVRn Flatpak, the dashboard writes logs to `~/.var/app/io.github.david_kalbermatten.fastwivrn/.local/state/wivrn/wivrn-dashboard`</details>
+- Or, navigate to `${XDG_STATE_HOME}/wivrn-fast/wivrn-dashboard`
+  - In other words, on common setups, the dashboard writes logs to `~/.local/state/wivrn-fast/wivrn-dashboard`
+  - For Fast WiVRn Flatpak, the dashboard writes logs to `~/.var/app/io.github.david_kalbermatten.fastwivrn/.local/state/wivrn-fast/wivrn-dashboard`</details>
 
 <details><summary>My NVIDIA GPU P-State is limited to P2 instead of reaching the highest P0 while using the NVIDIA NVENC encoder</summary>
     
@@ -188,27 +189,17 @@ If the server list is empty in the headset app:
 - Reset the settings using the button at the bottom of the settings tab
 - Try switching to software encoding
 - Decrease the bitrate
-- Decrease the resolution in the WiVRn app
-- Connect through USB or use a better WiFi router.
-
-Note: WiVRn isn't properly optimized for NVIDIA GPUs due to the lack of developers with NVIDIA hardware. Motion latency may be significantly worse at rendering resolutions higher than default.</details>
-
-# Support & Issues
-
-For bugs or questions related to **Fast WiVRn**, please open an issue on [GitHub Issues](https://github.com/david-kalbermatten/Fast-WiVRn/issues). Please do **not** report Fast WiVRn issues to the upstream WiVRn channels.
-
+- Decrease the resolution in the Fast WiVRn app
+- Connect through USB or use a better WiFi router.</details>
 
 # Contributing
 
-## Translations
-
-See [translating](docs/translating.md) for procedure.
-
+Fast WiVRn is an opinionated fork focused on low-latency streaming and pacing. Bug fixes, features, and translations unrelated to this fork's changes should be submitted upstream to [WiVRn/WiVRn](https://github.com/WiVRn/WiVRn). See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 # License & Assets
 
 - **Source code:** [GPL-3.0-or-later](COPYING) — forked from [WiVRn](https://github.com/WiVRn/WiVRn) (© 2022–2026 Guillaume Meunier, Patrick Nicolas, and WiVRn contributors).
-- **App icon (`images/wivrn.svg`):** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) by Yaya (`y.a.y.a` on Discord); modified in Fast WiVRn with an amber color tint filter (`#fast-tint`) and shared under CC BY-SA 4.0.
+- **App icon (`images/wivrn.svg`):** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) by Yaya (`y.a.y.a` on Discord); recolored in Fast WiVRn (dark grey, white, and red) and shared under CC BY-SA 4.0.
 - **Bundled assets:** Font Awesome 6 ([SIL OFL 1.1](LICENSE-OFL-1.1)), WebXR controller models (W3C Software and Document License), and `WoodFloor051` texture (CC0, Lennart Demes). See [debian/copyright](debian/copyright) for full details.
 
 # Credits

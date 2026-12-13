@@ -1,7 +1,7 @@
 issue_templates:
   - name: Bug Report
-    about: Create a report to help us improve WiVRn.
+    about: Report a bug specific to Fast WiVRn (upstream WiVRn bugs belong at WiVRn/WiVRn).
   - name: Feature Request
-    about: Suggest an enhancement or new feature for WiVRn.
+    about: Suggest an enhancement specific to Fast WiVRn.
   - name: Other
     about: Use this template for anything else that doesn't fit into the above categories.

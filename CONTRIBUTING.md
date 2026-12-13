@@ -1,20 +1,20 @@
-# Contributing to WiVRn
+# Contributing to Fast WiVRn
 
-WiVRn is developed by volunteers and published under GPL-3 license.
+**Fast WiVRn** is a low-latency, high-fluidity fork of [WiVRn](https://github.com/WiVRn/WiVRn), published under the GPL-3.0-or-later license.
 
-Contributions are welcome, there are few rules that should be followed:
+## Upstream vs. this fork
 
-## Setup your development environment
+Because this repository is a fork, please route contributions to the right place:
 
-Instructions on how to build the project are in [docs/building.md], for translations please follow [docs/translating.md].
+- **Submit upstream to [WiVRn/WiVRn](https://github.com/WiVRn/WiVRn):** general bug fixes, new headset/device support, translations, UI features, and anything unrelated to Fast WiVRn's latency, pacing, tracking, or encoding changes. Fixing those upstream benefits everyone and keeps merges clean.
+- **Submit to Fast WiVRn:** bugs, regressions, or improvements specifically related to this fork's low-latency pipeline (NVIDIA Monado sync polling, single-stream SBS, dual-NVENC 2-strip encoding, PC-side CAS, closed-loop adaptive pacing, 500 Hz tracking, RT scheduling, or Fast WiVRn packaging/CI).
 
-## Acceptable contributions
+## Development setup
 
-The project is developed by humans, machine generated code will not be accepted unless it is for trivial changes.
-
-For changes to be accepted, we have to ensure that we can maintain them in the future.
-This means that we will be very careful in case of big pull requests. Changes that rely on specification violation or that violate specifications (especially OpenXR and Vulkan) will not be accepted.
+Instructions on how to build the project are in [docs/building.md](docs/building.md).
 
 ## Conventions
 
-The code does not have strict conventions, there is a clang-format file for formatting. Just try to write code that is correct, concise and easy to understand. Details can be discussed in code reviews.
+- Keep changes concise, measured, and refresh-rate independent (72/80/90/120/144 Hz).
+- Use the repository's `.clang-format` for C/C++ formatting.
+- Respect OpenXR and Vulkan specifications so changes remain portable across GPUs and runtimes.

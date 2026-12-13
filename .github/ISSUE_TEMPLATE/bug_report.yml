@@ -1,5 +1,5 @@
 name: Bug Report
-description: Create a report to help us improve WiVRn.
+description: Report a bug specific to Fast WiVRn (general WiVRn bugs belong upstream at WiVRn/WiVRn).
 title: "[Bug]: "
 labels:
   - bug
@@ -10,9 +10,9 @@ body:
       label: Describe the bug
       description: A clear and concise description of what the bug is.
       placeholder: |
-        Please describe the bug here...
-        *** Do NOT use AI to generate a bug report ***
-        Write down what is wrong, attach logs and screenshots when relevant.
+        Please describe the bug here.
+        Note: if the issue also reproduces on stock WiVRn and is unrelated to Fast WiVRn's changes, please report it upstream at https://github.com/WiVRn/WiVRn/issues.
+        Attach logs and screenshots when relevant.
     validations:
       required: true
 
@@ -27,8 +27,8 @@ body:
 
   - type: input
     attributes:
-      label: WiVRn Version
-      description: Provide the version or commit hash of WiVRn.
+      label: Fast WiVRn Version
+      description: Provide the version or commit hash of Fast WiVRn.
       placeholder: Version or commit
     validations:
       required: true

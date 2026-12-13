@@ -1,14 +1,14 @@
 # Configurable items
 
 Configuration is split between headset and server. Headset contains most configuration, while server has system specific items such as encoders and paths.
-Files are read from
-- `/usr/share/wivrn/config.json` (where `/usr` is selected at configure time with `CMAKE_INSTALL_PREFIX`)
-- `/etc/wivrn/config.json`
-- `$XDG_CONFIG_HOME/wivrn/config.json` or if `$XDG_CONFIG_HOME` is not set, `$HOME/.config/wivrn/config.json`.
+Files are read from (using `wivrn-fast` by default, controlled at build time via `WIVRN_CONFIG_SUFFIX`):
+- `/usr/share/wivrn-fast/config.json` (where `/usr` is selected at configure time with `CMAKE_INSTALL_PREFIX`)
+- `/etc/wivrn-fast/config.json`
+- `$XDG_CONFIG_HOME/wivrn-fast/config.json` or if `$XDG_CONFIG_HOME` is not set, `$HOME/.config/wivrn-fast/config.json`.
 
 Files later in the list replace top-level values from previous ones.
 
-If you installed WiVRn from a flatpack, the config is in `$HOME/.var/app/io.github.wivrn.wivrn/config/wivrn/config.json`.
+If you installed Fast WiVRn from its Flatpak, the config is in `$HOME/.var/app/io.github.david_kalbermatten.fastwivrn/config/wivrn-fast/config.json`.
 
 All elements are optional and have default values.
 
@@ -24,7 +24,7 @@ When a string it is used, it is equivalent to the `encoder` item of the object.
 WiVRn encodes each eye separately, and the alpha channel as one for both eyes. Each stream is processed independently, this may use resources more effectively and reduce latency.
 
 ### `encoder`
-Default value, in order: `vulkan` if supported, `nvenc` on Nvidia GPU, `vaapi` on all other GPU, else `x264`.
+Default value, in order: `nvenc` on Nvidia GPUs (to use Fast WiVRn's tuned low-latency P1 / single-pass / dual-NVENC SBS pipeline), `vulkan` if supported, `vaapi` on AMD/Intel GPUs, else `x264`.
 
 Identifier of the encoder, one of
 * `x264`: software encoding
