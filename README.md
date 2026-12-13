@@ -18,6 +18,7 @@
 - **Low-latency pipeline enabled by default:** single-stream SBS, PC-side 5-tap CAS sharpening with foveation off, 500 Hz raw tracking, closed-loop adaptive pacing, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
 - **Fixes NVIDIA Linux 10 ms Vulkan fence/semaphore stalls** in Monado (`vkWaitForFences` / `vkWaitSemaphores`), which previously capped 120 Hz headsets to an effective 60 FPS with frame repeating/skipping.
 - **Single-stream side-by-side (SBS) video + dual-NVENC 2-strip P1 encoding** (10-bit HEVC) to eliminate left/right eye micro-asynchrony and reduce decode overhead, paired with **PC-side 5-tap CAS sharpening** (0 ms headset GPU cost).
+- **Decoupled render vs. headset swapchain resolution:** the headset display swapchain is capped at the headset's native recommended resolution (so PC supersampling doesn't overload the headset GPU), and the stream-scale slider is unlocked down to `0%` (1:1 stream resolution) without needing extended config.
 - **Closed-loop adaptive pacer & asymmetric `app_pacer`:** tracks actual tail decode latencies (including late/evicted frames), adds a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric EMA to eliminate PC-side repeat/skip drops.
 - **500 Hz head & controller tracking** across the full frame period with controller velocity smoothing and 1-frame polling horizon to eliminate oscillation and judder.
 - **Real-time CPU (`rtkit SCHED_RR`) and GPU (`VK_KHR_global_priority`) scheduling** for compositor, encoder, and network threads.
