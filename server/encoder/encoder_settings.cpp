@@ -241,6 +241,19 @@ public:
 				codecs.push_back(capability.codec);
 		}
 
+#if WIVRN_USE_NVENC
+		// Prefer NVENC over Vulkan Video on NVIDIA GPUs to use our tuned low-latency
+		// P1 / single-pass / dual-NVENC 2-strip SBS pipeline by default.
+		if ((nvidia and config.name.empty()) or config.name == encoder_nvenc)
+		{
+			for (auto codec: codecs)
+			{
+				if (check_nvenc(codec))
+					return {encoder_nvenc, codec};
+			}
+		}
+#endif
+
 #if WIVRN_USE_VULKAN_ENCODE
 		if (config.name.empty() or config.name == encoder_vulkan)
 		{
@@ -251,17 +264,6 @@ public:
 
 				if (has_vk(codec))
 					return {encoder_vulkan, codec};
-			}
-		}
-#endif
-
-#if WIVRN_USE_NVENC
-		if ((nvidia and config.name.empty()) or config.name == encoder_nvenc)
-		{
-			for (auto codec: codecs)
-			{
-				if (check_nvenc(codec))
-					return {encoder_nvenc, codec};
 			}
 		}
 #endif
