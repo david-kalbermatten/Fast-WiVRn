@@ -182,7 +182,12 @@ static std::string steam_command()
 		if (p.starts_with("/usr"))
 			command += "VR_OVERRIDE=/run/host" + p + ' ';
 		else if (p.starts_with("/var") and not p.starts_with(home))
-			command += "PRESSURE_VESSEL_FILESYSTEMS_RW=" + find_dir(p, "io.github.wivrn.wivrn").string() + ' ';
+		{
+			auto flatpak_dir = find_dir(p, "io.github.david_kalbermatten.fastwivrn");
+			if (flatpak_dir == p)
+				flatpak_dir = find_dir(p, "io.github.wivrn.wivrn");
+			command += "PRESSURE_VESSEL_FILESYSTEMS_RW=" + flatpak_dir.string() + ' ';
+		}
 	}
 
 	if (not command.empty())

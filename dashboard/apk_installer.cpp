@@ -49,11 +49,11 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	busyChanged(m_busy = true);
 	latestVersionChanged(m_latestVersion = "");
 
-	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{QUrl{"https://api.github.com/repos/WiVRn/WiVRn/releases/latest"}})};
+	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{QUrl{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest"}})};
 
 	if (auto error = reply->error(); error != QNetworkReply::NetworkError::NoError)
 	{
-		qWarning() << "Cannot get version information from https://api.github.com/repos/WiVRn/WiVRn/releases/latest:" << error;
+		qWarning() << "Cannot get version information from https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest:" << error;
 	}
 	else
 	{
@@ -70,9 +70,9 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 
 	QUrl metadata_url;
 	if (isTagged())
-		metadata_url = QString{"https://api.github.com/repos/WiVRn/WiVRn/releases/tags/"} + wivrn::git_commit;
+		metadata_url = QString{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/tags/"} + wivrn::git_commit;
 	else
-		metadata_url = QString{"https://api.github.com/repos/WiVRn/WiVRn-APK/releases/tags/apk-"} + wivrn::git_commit;
+		metadata_url = QString{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest"};
 
 	reply.reset(co_await manager.get(QNetworkRequest{metadata_url}));
 

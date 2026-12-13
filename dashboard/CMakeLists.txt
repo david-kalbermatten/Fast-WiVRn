@@ -66,7 +66,7 @@ qt_add_qml_module(wivrn-dashboard
 )
 
 configure_file(gui_config.h.in gui_config.h)
-configure_file(io.github.wivrn.wivrn.desktop.in io.github.wivrn.wivrn.desktop)
+configure_file(io.github.david_kalbermatten.fastwivrn.desktop.in io.github.david_kalbermatten.fastwivrn.desktop)
 
 target_link_libraries(wivrn-dashboard
     PRIVATE
@@ -84,6 +84,7 @@ target_link_libraries(wivrn-dashboard
     QCoro::Core
     QCoro::Network
     QCoro::Qml
+    nlohmann_json::nlohmann_json
     wivrn-common-base
     wivrn-common-server
     wivrn-external
@@ -91,15 +92,15 @@ target_link_libraries(wivrn-dashboard
 
 install(TARGETS wivrn-dashboard ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
-install(FILES io.github.wivrn.wivrn.metainfo.xml
+install(FILES io.github.david_kalbermatten.fastwivrn.metainfo.xml
 	DESTINATION share/metainfo
 )
 
 install(FILES ../images/wivrn.svg
 	DESTINATION share/icons/hicolor/scalable/apps
-	RENAME io.github.wivrn.wivrn.svg
+	RENAME io.github.david_kalbermatten.fastwivrn.svg
 )
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.wivrn.wivrn.desktop
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.david_kalbermatten.fastwivrn.desktop
 	DESTINATION share/applications
 )
 

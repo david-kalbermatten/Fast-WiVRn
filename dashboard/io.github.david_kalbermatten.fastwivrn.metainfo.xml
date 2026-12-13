@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-	<id>io.github.wivrn.wivrn</id>
-	<name>WiVRn server</name>
+	<id>io.github.david_kalbermatten.fastwivrn</id>
+	<name>Fast WiVRn server</name>
 	<metadata_license>FSFAP</metadata_license>
 	<project_license>GPL-3.0-or-later</project_license>
 	<summary>Play your PC VR games on a standalone headset</summary>
@@ -38,7 +38,7 @@
 		<color type="primary" scheme_preference="dark">#424242</color>
 	</branding>
 
-	<launchable type="desktop-id">io.github.wivrn.wivrn.desktop</launchable>
+	<launchable type="desktop-id">io.github.david_kalbermatten.fastwivrn.desktop</launchable>
 
 	<categories>
 		<category>Game</category>
@@ -60,9 +60,9 @@
 		</screenshot>
 	</screenshots>
 
-	<url type="homepage">https://wivrn.github.io</url>
-	<url type="vcs-browser">https://www.github.com/WiVRn/WiVRn</url>
-	<url type="bugtracker">https://github.com/WiVRn/WiVRn/issues</url>
+	<url type="homepage">https://github.com/david-kalbermatten/Fast-WiVRn</url>
+	<url type="vcs-browser">https://github.com/david-kalbermatten/Fast-WiVRn</url>
+	<url type="bugtracker">https://github.com/david-kalbermatten/Fast-WiVRn/issues</url>
 	<url type="donation">https://opencollective.com/wivrn</url>
 
 	<content_rating type="oars-1.1" />

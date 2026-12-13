@@ -12,7 +12,7 @@ import sys
 import time
 from urllib.request import urlopen
 
-TEMPLATE = "flatpak/io.github.wivrn.wivrn.yml.in"
+TEMPLATE = "flatpak/io.github.david_kalbermatten.fastwivrn.yml.in"
 
 # Local caches, regenerated or downloaded only when the xrizer commit or
 # monado-rev changes. The xrizer commit is part of the cache filename, so
@@ -176,5 +176,5 @@ if __name__ == "__main__":
     template = template.replace("MONADO_URL", MONADO_URL.format(monado_commit))
     template = template.replace("MONADO_SHA256", monado_sha256(root, monado_commit))
 
-    with open(os.path.join(args.out, "io.github.wivrn.wivrn.yml"), "w") as f:
+    with open(os.path.join(args.out, "io.github.david_kalbermatten.fastwivrn.yml"), "w") as f:
         f.write(template)
