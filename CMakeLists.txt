@@ -155,6 +155,7 @@ if (WIVRN_BUILD_SERVER)
     endif()
 
     pkg_check_modules(AVAHI REQUIRED IMPORTED_TARGET avahi-client avahi-glib)
+    pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
     find_package(Eigen3 REQUIRED)
     find_package(nlohmann_json REQUIRED)
     find_package(CLI11 REQUIRED)

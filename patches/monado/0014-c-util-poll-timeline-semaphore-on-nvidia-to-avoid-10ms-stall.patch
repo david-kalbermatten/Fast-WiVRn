@@ -1,3 +1,12 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Kalbermatten <david@fast-wivrn.local>
+Date: Sun, 13 Dec 2026 18:15:00 +0100
+Subject: [PATCH 14/14] c/util: poll Vulkan fences and semaphores on NVIDIA to avoid 10ms stall
+
+On NVIDIA Linux drivers, blocking vkWaitForFences / vkWaitSemaphores on
+external sync_fd handles can stall for ~10ms on odd frames (> 8.33ms at
+120 Hz), halving effective frame rate. Poll with 200us sleep on NVIDIA.
+---
 diff --git a/src/xrt/compositor/util/comp_semaphore.c b/src/xrt/compositor/util/comp_semaphore.c
 index 5563d1b7c..b94c1521d 100644
 --- a/src/xrt/compositor/util/comp_semaphore.c

@@ -63,11 +63,23 @@
 	<url type="homepage">https://github.com/david-kalbermatten/Fast-WiVRn</url>
 	<url type="vcs-browser">https://github.com/david-kalbermatten/Fast-WiVRn</url>
 	<url type="bugtracker">https://github.com/david-kalbermatten/Fast-WiVRn/issues</url>
-	<url type="donation">https://opencollective.com/wivrn</url>
 
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.1" date="2026-12-13">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.1</url>
+			<description>
+				<ul>
+					<li>Fix NVIDIA Linux 10ms Vulkan fence/semaphore stall in Monado</li>
+					<li>Single-stream SBS with dual-NVENC 2-strip P1 encoding and PC-side 5-tap CAS sharpening</li>
+					<li>Closed-loop adaptive pacer with refresh-rate-adaptive early-steal ceiling and asymmetric app_pacer EMA</li>
+					<li>500 Hz head and controller tracking with velocity smoothing</li>
+					<li>Real-time CPU (rtkit SCHED_RR) and GPU (VK_KHR_global_priority) scheduling</li>
+					<li>Side-by-side Flatpak, Android APK, and isolated wivrn-fast config paths</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11" date="2026-11-28">
 			<url type="details">https://github.com/WiVRn/WiVRn/releases/tag/v26.11</url>
 			<description>

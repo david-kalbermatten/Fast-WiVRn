@@ -19,6 +19,7 @@ Build-Depends:
  libboost-all-dev,
  libcjson-dev,
  libcli11-dev,
+ libdbus-1-dev,
  libeigen3-dev,
  libgl-dev,
  libgl1-mesa-dev,
