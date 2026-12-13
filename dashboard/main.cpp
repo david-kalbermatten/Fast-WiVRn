@@ -1,4 +1,5 @@
 #include "version.h"
+#include "wivrn_config.h"
 #include <KAboutData>
 #include <KIconTheme>
 #include <KLocalizedQmlContext>
@@ -19,7 +20,7 @@ int main(int argc, char * argv[])
 	KIconTheme::initTheme();
 	QApplication app(argc, argv);
 	KLocalizedString::setApplicationDomain("wivrn-dashboard");
-	app.setOrganizationName(QStringLiteral("wivrn"));
+	app.setOrganizationName(QStringLiteral(WIVRN_APP_DIR));
 
 	KAboutData aboutData(
 	        QStringLiteral("wivrn-dashboard"),

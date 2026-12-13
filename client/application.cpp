@@ -1741,8 +1741,8 @@ application::application(application_info info) :
 
 #else
 	wifi = std::make_shared<wifi_lock>();
-	config_path = xdg_config_home() / "wivrn";
-	cache_path = xdg_cache_home() / "wivrn";
+	config_path = xdg_app_config_dir();
+	cache_path = xdg_app_cache_dir();
 #endif
 
 	std::filesystem::create_directories(config_path);

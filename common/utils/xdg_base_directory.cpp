@@ -18,6 +18,7 @@
  */
 
 #include "strings.h"
+#include "wivrn_config.h"
 #include <cstdlib>
 #include <filesystem>
 
@@ -60,6 +61,16 @@ std::filesystem::path xdg_runtime_dir()
 		return xdg_runtime_dir;
 
 	return "/tmp";
+}
+
+std::filesystem::path xdg_app_config_dir()
+{
+	return xdg_config_home() / WIVRN_APP_DIR;
+}
+
+std::filesystem::path xdg_app_cache_dir()
+{
+	return xdg_cache_home() / WIVRN_APP_DIR;
 }
 
 std::vector<std::filesystem::path> xdg_config_dirs()
