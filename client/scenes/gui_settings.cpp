@@ -314,25 +314,31 @@ void settings_streaming(const settings_context & ctx)
 	const std::string disconnect_tip = ctx.in_game ? _C("tooltip for disabled settings", "Disconnect to change this setting.") : std::string{};
 	std::vector<setting> list;
 
-	list.push_back({
-	        .id = "##foveation",
-	        .label = _("Foveated encoding"),
-	        .description = config.check_feature(feature::eye_gaze)
-	                               ? _("Higher values focus image quality where you look at, improving latency, power efficiency and quality.")
-	                               : _("Higher values focus image quality at the center, improving latency, power efficiency and quality."),
-	        .ui = ui_kind::slider,
-	        .get_int = [&config] { return int(std::lround((1 - config.get_stream_scale()) * 100)); },
-	        .set_int = [&config](int v) {
-		        v = std::clamp(v, 0, 80);
-		        config.set_stream_scale(1 - v * 0.01);
-		        config.save(); },
-	        .v_min = 0,
-	        .v_max = 80,
-	        .fmt = "%d%%",
-	        .default_int = int(std::lround((1 - default_config.get_stream_scale()) * 100)),
-	        .enabled = [&ctx] { return not ctx.in_game; },
-	        .disabled_tooltip = disconnect_tip,
-	});
+	{
+		auto view = ctx.system.stereo_view();
+		view = application::get_hmd_traits().override_view(view);
+		const auto scale = config.get_stream_scale();
+		const auto stream_w = int(std::lround(view.recommendedImageRectWidth * scale));
+		const auto stream_h = int(std::lround(view.recommendedImageRectHeight * scale));
+
+		list.push_back({
+		        .id = "##foveation",
+		        .label = "Stream resolution",
+		        .description = fmt::format("Encoded video resolution per eye ({}x{}, clamped to hardware decode limits). Lower to reduce decode latency or bandwidth; controls foveation when enabled on the server.", stream_w, stream_h),
+		        .ui = ui_kind::slider,
+		        .get_int = [&config] { return int(std::lround(config.get_stream_scale() * 100)); },
+		        .set_int = [&config](int v) {
+			        v = std::clamp(v, 20, 100);
+			        config.set_stream_scale(v * 0.01f);
+			        config.save(); },
+		        .v_min = 20,
+		        .v_max = 100,
+		        .fmt = "%d%%",
+		        .default_int = int(std::lround(default_config.get_stream_scale() * 100)),
+		        .enabled = [&ctx] { return not ctx.in_game; },
+		        .disabled_tooltip = disconnect_tip,
+		});
+	}
 
 	list.push_back({
 	        .id = "##low_latency_display",

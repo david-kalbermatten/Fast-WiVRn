@@ -67,6 +67,15 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.3" date="2026-12-13">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.3</url>
+			<description>
+				<ul>
+					<li>Default video stream resolution to 100% native (Virtual Desktop style) instead of 50%/30% foveated downscale, clamped to the 4096x2160 120 Hz hardware decode envelope</li>
+					<li>Replace the inverted Foveated encoding slider with an intuitive Stream resolution slider (20%-100%) and raise default bitrate to 80 Mbps</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.2" date="2026-12-13">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.2</url>
 			<description>

@@ -428,9 +428,10 @@ float configuration::get_stream_scale() const
 
 float configuration::get_default_stream_scale() const
 {
-	if (check_feature(feature::eye_gaze))
-		return 0.3;
-	return 0.5;
+	// Fast WiVRn disables foveated warping by default, so stream_scale is a uniform
+	// resolution multiplier. Default to 1.0 (full native resolution, Virtual Desktop style);
+	// the server clamps SBS output to the 4096x2160 120 Hz hardware decode envelope.
+	return 1.0f;
 }
 
 float configuration::get_height_offset() const

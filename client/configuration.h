@@ -74,7 +74,7 @@ public:
 	std::optional<float> minimum_refresh_rate;
 	float resolution_scale = 1.2;
 	std::optional<wivrn::video_codec> codec;
-	uint32_t bitrate_bps = 50'000'000;
+	uint32_t bitrate_bps = 80'000'000;
 	uint8_t bit_depth = 10;
 
 	bool passthrough_enabled = false;

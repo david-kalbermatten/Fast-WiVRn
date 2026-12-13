@@ -320,9 +320,19 @@ std::array<encoder_settings, 3> get_encoder_settings(wivrn::vk_bundle & bundle, 
 
 	if (sbs_mode)
 	{
+		// Keep SBS dimensions within the 4096x2160 120 Hz hardware decode envelope
+		// shared by standalone XR headsets while preserving aspect ratio.
+		constexpr uint16_t max_sbs_w = 4096;
+		constexpr uint16_t max_sbs_h = 2160;
 		uint16_t sbs_width = width * 2;
 		uint16_t sbs_height = height;
 		check_video_size(res[0].encoder_name, res[0].codec, sbs_width, sbs_height);
+		if (sbs_width > max_sbs_w or sbs_height > max_sbs_h)
+		{
+			double s = std::min(double(max_sbs_w) / sbs_width, double(max_sbs_h) / sbs_height);
+			sbs_width = uint16_t(std::floor(sbs_width * s));
+			sbs_height = uint16_t(std::floor(sbs_height * s));
+		}
 		// Ensure even 64-aligned eye width after any max_size clamp
 		width = (sbs_width / 2) & ~uint16_t(63);
 		height = sbs_height & ~uint16_t(63);
