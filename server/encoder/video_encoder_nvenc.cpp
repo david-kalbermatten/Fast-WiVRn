@@ -137,11 +137,11 @@ NV_ENC_RC_PARAMS video_encoder_nvenc::get_rc_params(uint64_t bitrate, float fram
 	return {
 	        .rateControlMode = NV_ENC_PARAMS_RC_CBR,
 	        .averageBitRate = static_cast<uint32_t>(bitrate),
-	        .vbvBufferSize = static_cast<uint32_t>(bitrate / framerate * 2.0f),
+	        .vbvBufferSize = static_cast<uint32_t>(bitrate / framerate * 1.2f),
 	        .vbvInitialDelay = static_cast<uint32_t>(bitrate / framerate),
 	        .enableLookahead = 0,
 	        .lowDelayKeyFrameScale = 1,
-	        .multiPass = NV_ENC_TWO_PASS_QUARTER_RESOLUTION};
+	        .multiPass = NV_ENC_MULTI_PASS_DISABLED};
 }
 
 void video_encoder_nvenc::set_init_params_fps(float framerate)
@@ -201,7 +201,7 @@ video_encoder_nvenc::video_encoder_nvenc(
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-	GUID presetGUID = NV_ENC_PRESET_P4_GUID;
+	GUID presetGUID = NV_ENC_PRESET_P1_GUID;
 	check_preset_guid_supported(shared_state, session_handle, encodeGUID, presetGUID);
 
 	NV_ENC_TUNING_INFO tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
@@ -218,8 +218,10 @@ video_encoder_nvenc::video_encoder_nvenc(
 	// Bitrate control
 	config.rcParams = get_rc_params(bitrate, fps);
 	config.rcParams.enableTemporalAQ = 0;
-	config.rcParams.enableAQ = 1;
-	config.rcParams.enableNonRefP = 1;
+	config.rcParams.enableAQ = 0;
+	// Disable non-ref P-frames: on low-loss links enableNonRefP=1 causes a 60 Hz
+	// alternating big-ref / small-nonref bitrate & decode wave (8.4 <-> 11.9 ms).
+	config.rcParams.enableNonRefP = 0;
 
 	config.gopLength = NVENC_INFINITE_GOPLENGTH;
 	config.frameIntervalP = 1;
@@ -293,7 +295,9 @@ video_encoder_nvenc::video_encoder_nvenc(
 			config.encodeCodecConfig.hevcConfig.maxNumRefFramesInDPB = 0;
 			config.encodeCodecConfig.hevcConfig.hevcVUIParameters.videoFullRangeFlag = 1;
 			config.encodeCodecConfig.hevcConfig.idrPeriod = NVENC_INFINITE_GOPLENGTH;
-			set_intra_refresh(config.encodeCodecConfig.hevcConfig);
+			// Skip cyclic intra-refresh (adds constant intra-MB encode/decode load on
+			// 50% of frames); default_idr_handler still triggers an instant IDR on loss.
+			(void)set_intra_refresh;
 
 			break;
 		case video_codec::av1:
@@ -316,6 +320,8 @@ video_encoder_nvenc::video_encoder_nvenc(
 			throw std::runtime_error("raw codec not supported for nvenc");
 	}
 
+	const bool want_split_encode = (settings.codec == video_codec::h265 or settings.codec == video_codec::av1) and extent.width >= 2048;
+
 	init_params = {
 	        .version = NV_ENC_INITIALIZE_PARAMS_VER,
 	        .encodeGUID = encodeGUID,
@@ -326,12 +332,24 @@ video_encoder_nvenc::video_encoder_nvenc(
 	        .darHeight = extent.height,
 	        .enableEncodeAsync = 0,
 	        .enablePTD = 1,
+	        .splitEncodeMode = uint32_t(want_split_encode ? NV_ENC_SPLIT_TWO_FORCED_MODE : NV_ENC_SPLIT_AUTO_MODE),
 	        .encodeConfig = &config,
 	        .tuningInfo = tuningInfo};
 
 	set_init_params_fps(fps);
 
-	NVENC_CHECK(shared_state->fn.nvEncInitializeEncoder(session_handle, &init_params));
+	auto init_status = shared_state->fn.nvEncInitializeEncoder(session_handle, &init_params);
+	if (init_status != NV_ENC_SUCCESS and want_split_encode)
+	{
+		U_LOG_W("nvenc: splitEncodeMode=2 failed (%d), falling back to AUTO", int(init_status));
+		init_params.splitEncodeMode = NV_ENC_SPLIT_AUTO_MODE;
+		init_status = shared_state->fn.nvEncInitializeEncoder(session_handle, &init_params);
+	}
+	else if (want_split_encode)
+	{
+		U_LOG_I("nvenc: enabled 2-strip split encoding (dual NVENC) for %ux%u", extent.width, extent.height);
+	}
+	NVENC_CHECK(init_status);
 
 	NV_ENC_CREATE_BITSTREAM_BUFFER out_buf_params{
 	        .version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER,
