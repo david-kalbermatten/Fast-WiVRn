@@ -1,16 +1,30 @@
-<h1 align="center"> WiVRn </h1>
+<h1 align="center"> Fast WiVRn </h1>
 
 <div align="center">
   
-[![License: GPL v3](images/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0) ![CI](https://github.com/WiVRn/WiVRn/workflows/Build/badge.svg) ![Format](https://github.com/WiVRn/WiVRn/workflows/Format/badge.svg)
+[![License: GPL v3](images/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0) ![CI](https://github.com/david-kalbermatten/Fast-WiVRn/workflows/Build/badge.svg) ![Format](https://github.com/david-kalbermatten/Fast-WiVRn/workflows/Format/badge.svg)
   
 </div>
 <p align="center"><img src="images/wivrn.svg" width="180"></p>
-<h3 align="center">Fully FOSS PCVR streamer</h3>
+<h3 align="center">Low-latency, high-fluidity fork of WiVRn</h3>
+
+> [!IMPORTANT]
+> **Disclaimer:** Fast WiVRn is an independent, unofficial fork of [WiVRn](https://github.com/WiVRn/WiVRn) provided **as-is**, without warranty of any kind. It is not affiliated with or supported by the upstream WiVRn team — please open issues [here](https://github.com/david-kalbermatten/Fast-WiVRn/issues) rather than upstream.
+>
+> These changes were developed and tuned on a **Pico 4 at 120 Hz** (RTX 4090 over USB-Ethernet), where they brought latency, frame pacing, and controller tracking responsiveness to a level comparable to **Virtual Desktop**. All pacing and tracking optimizations are designed to adapt across refresh rates and networks, though results may vary depending on your GPU, headset, and network setup.
+
+# What's different in Fast WiVRn
+
+- **Fixes NVIDIA Linux 10 ms Vulkan fence/semaphore stalls** in Monado (`vkWaitForFences` / `vkWaitSemaphores`), which previously capped 120 Hz headsets to an effective 60 FPS with frame repeating/skipping.
+- **Single-stream side-by-side (SBS) video + dual-NVENC 2-strip P1 encoding** (10-bit HEVC) to eliminate left/right eye micro-asynchrony and reduce decode overhead, paired with **PC-side 5-tap CAS sharpening** (0 ms headset GPU cost) and optional foveation disable.
+- **Closed-loop adaptive pacer & asymmetric `app_pacer`:** tracks actual tail decode latencies (including late/evicted frames), adds a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric EMA to eliminate PC-side repeat/skip drops.
+- **500 Hz head & controller tracking** across the full frame period with controller velocity smoothing and 1-frame polling horizon to eliminate oscillation and judder.
+- **Real-time CPU (`rtkit SCHED_RR`) and GPU (`VK_KHR_global_priority`) scheduling** for compositor, encoder, and network threads.
+- **Side-by-side installation:** ships with its own Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`) and Android package suffix (`org.meumeu.wivrn.fast`) so it can be installed alongside stock WiVRn.
 
 # About
 
-WiVRn is an application that wirelessly streams a virtual reality game to a standalone VR headset from a <b>Linux</b> computer.
+Fast WiVRn is an application that streams PC VR games from a **Linux** computer to a standalone VR headset.
 
 WiVRn support a wide range of VR devices:
 
@@ -38,31 +52,22 @@ WiVRn support a wide range of VR devices:
 
 ## PC Server/Dashboard
 
-We recommend using native packages if available for your distribution:
-- [Arch User Repository](https://aur.archlinux.org/packages/wivrn-dashboard)
-- [Fedora](https://packages.fedoraproject.org/pkgs/wivrn/wivrn/)
-- [Gentoo Guru](https://gitweb.gentoo.org/repo/proj/guru.git/tree/media-libs/wivrn)
-- [NixOS](https://search.nixos.org/packages?show=wivrn)
-- [Ubuntu PPA](https://launchpad.net/~lvra/+archive/ubuntu/wivrn)
+Download the standalone Flatpak bundle (`fast-wivrn-server-x86_64.flatpak`) or Ubuntu `.deb` from the [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) page:
 
-For OpenVR and Steam compatibility, you also need a compatibility library such as [xrizer](https://github.com/Supreeeme/xrizer/) or [OpenComposite](https://gitlab.com/znixian/OpenOVR/).
+```bash
+flatpak install fast-wivrn-server-x86_64.flatpak
+```
 
-A Flatpak is available on Flathub for all distributions:
-
-[![Flathub](https://flathub.org/api/badge)](https://flathub.org/apps/io.github.wivrn.wivrn)
-
-The Flatpak contains both xrizer and OpenComposite.
+The Flatpak installs side-by-side as `io.github.david_kalbermatten.fastwivrn` and includes both [xrizer](https://github.com/Supreeeme/xrizer/) and [OpenComposite](https://gitlab.com/znixian/OpenOVR/).
 
 Note that due to Flatpak sandboxing, some features such as support for SteamVR tracked (Lighthouse) devices, or virtual gamepad/keyboard/input devices forwarded from the headset, may not be available.
 
 ## Headset Client/App
 
-Follow the wizard in the PC dashboard to install the client on your VR headset.
-
-It should either lead you to the [Meta Store](https://www.meta.com/experiences/7959676140827574/) (for Meta Quest headsets) or to download the correct APK (for other headsets).
+Follow the wizard in the PC dashboard or download `FastWiVRn-*-release.apk` from [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) and sideload it via `adb install`. It installs side-by-side next to stock WiVRn as **Fast WiVRn** (`org.meumeu.wivrn.fast`).
 
 > [!WARNING]
-> The VR client and PC server must use the same WiVRn protocol. For development builds, compare the full version string, including the Git commit suffix (for example, `26.8-42-g1234afe`); the release prefix alone (for example, `26.8`) does not identify the build.
+> Use the **Fast WiVRn** client APK together with the **Fast WiVRn** PC server — single-stream SBS mode requires the matching client.
 
 > [!TIP]
 > If the headset fails to connect to the computer, see [troubleshooting](#troubleshooting).
@@ -120,8 +125,8 @@ If you're using the Steam Flatpak, you'll need to grant read only access to the 
 ```bash
 flatpak override \
   --filesystem=xdg-run/wivrn:ro \
-  --filesystem=xdg-data/flatpak/app/io.github.wivrn.wivrn:ro \
-  --filesystem=/var/lib/flatpak/app/io.github.wivrn.wivrn:ro \
+  --filesystem=xdg-data/flatpak/app/io.github.david_kalbermatten.fastwivrn:ro \
+  --filesystem=/var/lib/flatpak/app/io.github.david_kalbermatten.fastwivrn:ro \
   --filesystem=xdg-config/openxr:ro \
   --filesystem=xdg-config/openvr:ro \
   com.valvesoftware.Steam
@@ -159,13 +164,11 @@ If the server list is empty in the headset app:
 - After starting the "WiVRn Server" on your computer and ensuring your device is connected to your PC via cable, run the following in your terminal (Note: using `adb` on some devices may require developer mode to be enabled):
    - ```bash
       adb reverse tcp:9757 tcp:9757
-      adb shell am start -a android.intent.action.VIEW -d "wivrn+tcp://localhost" org.meumeu.wivrn
+      adb shell am start -a android.intent.action.VIEW -d "wivrn+tcp://localhost" org.meumeu.wivrn.fast
       ```
-   - Depending on your install type, you may need to replace `org.meumeu.wivrn` (Meta Store install) with:
-      - `org.meumeu.wivrn.github` for [releases](https://github.com/WiVRn/WiVRn/releases) on Github
-      - `org.meumeu.wivrn.github.nighly` for Github nightlies (wirvn-apk [repository](https://github.com/WiVRn/WiVRn-APK/releases))
-      - `org.meumeu.wivrn.github.testing` for Github CI builds
-      - `org.meumeu.wivrn.local` for developer builds
+   - Depending on your install type, you may need to replace `org.meumeu.wivrn.fast` (GitHub releases) with:
+      - `org.meumeu.wivrn.fast.nightly` for CI/branch builds
+      - `org.meumeu.wivrn.local` for local developer builds
 - You can now continue the pairing process as documented in the running section.</details>
 
 <details><summary>How do I see server logs when using the dashboard?</summary>
@@ -173,7 +176,7 @@ If the server list is empty in the headset app:
 - Click **Troubleshoot > Open server logs**
 - Or, navigate to `${XDG_STATE_HOME}/wivrn/wivrn-dashboard`
   - In other words, on common setups, the dashboard writes logs to `~/.local/state/wivrn/wivrn-dashboard`
-  - For WiVRn Flatpak, the dashboard writes logs to `~/.var/app/io.github.wivrn.wivrn/.local/state/wivrn/wivrn-dashboard`</details>
+  - For Fast WiVRn Flatpak, the dashboard writes logs to `~/.var/app/io.github.david_kalbermatten.fastwivrn/.local/state/wivrn/wivrn-dashboard`</details>
 
 <details><summary>My NVIDIA GPU P-State is limited to P2 instead of reaching the highest P0 while using the NVIDIA NVENC encoder</summary>
     
@@ -190,13 +193,9 @@ If the server list is empty in the headset app:
 
 Note: WiVRn isn't properly optimized for NVIDIA GPUs due to the lack of developers with NVIDIA hardware. Motion latency may be significantly worse at rendering resolutions higher than default.</details>
 
-# Community Support
+# Support & Issues
 
-We are available on either **Discord** or **Matrix space**:
-
-[![LVRA Discord](https://img.shields.io/discord/1065291958328758352?style=for-the-badge&logo=discord)](https://discord.gg/EHAYe3tTYa) [![LVRA Matrix](https://img.shields.io/matrix/linux-vr-adventures:matrix.org?logo=matrix&style=for-the-badge)](https://matrix.to/#/#linux-vr-adventures:matrix.org)
-
-Please use the `wivrn` chat room for questions or issues specific to WiVRn.
+For bugs or questions related to **Fast WiVRn**, please open an issue on [GitHub Issues](https://github.com/david-kalbermatten/Fast-WiVRn/issues). Please do **not** report Fast WiVRn issues to the upstream WiVRn channels.
 
 
 # Contributing
@@ -206,8 +205,14 @@ Please use the `wivrn` chat room for questions or issues specific to WiVRn.
 See [translating](docs/translating.md) for procedure.
 
 
+# License & Assets
+
+- **Source code:** [GPL-3.0-or-later](COPYING) — forked from [WiVRn](https://github.com/WiVRn/WiVRn) (© 2022–2026 Guillaume Meunier, Patrick Nicolas, and WiVRn contributors).
+- **App icon (`images/wivrn.svg`):** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) by Yaya (`y.a.y.a` on Discord); modified in Fast WiVRn with an amber color tint filter (`#fast-tint`) and shared under CC BY-SA 4.0.
+- **Bundled assets:** Font Awesome 6 ([SIL OFL 1.1](LICENSE-OFL-1.1)), WebXR controller models (W3C Software and Document License), and `WoodFloor051` texture (CC0, Lennart Demes). See [debian/copyright](debian/copyright) for full details.
+
 # Credits
-WiVRn uses the following software:
+Fast WiVRn is based on [WiVRn](https://github.com/WiVRn/WiVRn) and uses the following software:
 - [ambientCG](https://ambientcg.com/)
 - [Avahi](https://www.avahi.org/)
 - [Boost.Locale](https://github.com/boostorg/locale)
