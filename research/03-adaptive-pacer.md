@@ -17,7 +17,7 @@ Investigation of `server/compositor/pacer.cpp` and `app_pacer` revealed three ro
   ```text
   early_steal_cap = clamp(P05 + frame_duration - 1.5 ms, min_safe, max_safe)
   ```
-  This scales automatically with any refresh rate (`72 / 90 / 120 Hz`) and any network floor (`P05`).
+  Hard-clamp `safe <= early_steal_cap` immediately after EMA smoothing so a dropping ceiling after a transient spike cannot leave `safe` above `cap` during slow 4% decay (which otherwise triggered ~10 s early-steal repeat storms). This scales automatically with any refresh rate (`72 / 90 / 120 Hz`) and any network floor (`P05`).
 - **Asymmetric `app_pacer` EMA:** Fast attack on CPU/GPU spikes, slow decay when load drops, preventing repeated frame misses during scene complexity spikes.
 
 ## Result

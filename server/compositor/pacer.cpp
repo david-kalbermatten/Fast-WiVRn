@@ -140,6 +140,9 @@ pacer::pacer(uint64_t frame_duration) :
 		        safe_present_to_decoded_ns = safe_present_to_decoded_ns > 0
 		                                             ? int64_t(std::lerp(double(safe_present_to_decoded_ns), double(target), alpha))
 		                                             : target;
+		        // Hard-clamp to early_steal_cap so a dropping ceiling doesn't leave safe above cap
+		        // during slow EMA decay (which otherwise triggers multi-second early-steal repeat storms).
+		        safe_present_to_decoded_ns = std::min(safe_present_to_decoded_ns, cap_ns);
 	        }
         })
 {
