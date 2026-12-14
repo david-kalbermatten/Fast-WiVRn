@@ -15,6 +15,9 @@
 
 # What's different in Fast WiVRn
 
+> [!TIP]
+> **Compared to upstream WiVRn:** eliminates 120 Hz micro-judder and inter-eye desync, delivers snappier and smoother controller tracking, cuts headset GPU load by nearly two-thirds at native resolution, and makes **150% supersampled 120 Hz** smooth and lag-free, bringing Linux PCVR streaming on par with **Virtual Desktop**.
+
 Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stream SBS video, 500 Hz raw tracking, closed-loop adaptive pacing, real-time scheduling, `80 Mbps` 10-bit HEVC, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
 
 - **Fixes NVIDIA Linux 10 ms Vulkan stalls:** polls Vulkan fences/semaphores in Monado to eliminate periodic 10 ms wakeups that previously caused frame drops and judder at 120 Hz.
