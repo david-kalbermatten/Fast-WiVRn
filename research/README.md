@@ -15,9 +15,9 @@ This directory documents the root causes, implementations, and empirical measure
 |---|---|---|
 | [01 — NVIDIA Vulkan Wait & RT Scheduling](01-nvidia-vulkan-wait-and-rt-scheduling.md) | `2abcbb0`, `0566d97`, `693d75a` | Eliminated ~10 ms NVIDIA fence/semaphore stalls; enabled `SCHED_RR` prio 20 via `rtkit` + Flatpak Realtime Portal and `VK_KHR_global_priority`. |
 | [02 — Single-Stream SBS & NVENC Pipeline](02-single-stream-sbs-and-nvenc.md) | `0747a74`, `cf8e90a`, `29a9a85`, `967adae` | Eliminated left/right eye micro-asynchrony, dropped NVENC encode to `1.70–2.16 ms`, fixed 271× redundant NVENC reconfigs on live slider drags. |
-| [03 — Closed-Loop Adaptive Pacer](03-adaptive-pacer.md) | `a463458` | Fixed evicted-frame blindness & ring-buffer `std::swap` corruption; P99.5 + adaptive `early_steal_cap` cut steady-state 120 Hz `hrep` to `0`. |
+| [03 — Closed-Loop Adaptive Pacer](03-adaptive-pacer.md) | `a463458`, `3d62676` | Fixed evicted-frame blindness & ring-buffer `std::swap` corruption; P99.5 + hard-clamped `early_steal_cap` eliminated early-steal storms and cut steady-state 120 Hz `hrep` to `0`. |
 | [04 — 500 Hz Tracking Fast Path](04-tracking-500hz.md) | `c57f6c8` | Direct 500 Hz pose/IMU ingestion with velocity smoothing and bounded extrapolation (`ctrl_pred eff ≈ 22.9 ms` at 120 Hz). |
-| [05 — Headset GPU sRGB Shader & Overlay Cost](05-headset-gpu-srgb-and-overlay.md) | `0397338` | Bit-exact degree-4 Horner sRGB→linear cut Adreno 650 load `99% → 36%` (`0/256` LSB error); measured `+1.06 ms` / 2× `ATWGPU` cost of stats overlay. |
+| [05 — Headset GPU sRGB, Subsampled FDM & Overlay Cost](05-headset-gpu-srgb-and-overlay.md) | `0397338`, `35cf7bf`, `08245a7` | Bit-exact FP16 degree-4 Horner sRGB→linear (`99% → 36%` GPU at `2160×2160`) + conservative subsampled `XR_FB_foveation` FDM (`7.77 → 6.51 ms` total GPU, `-29%` `ATWGPU`, locked `120 FPS` at `3240×3240`); measured `+1.06 ms` / 2× `ATWGPU` cost of stats overlay. |
 | [06 — Resolution, Foveation & Decode Budget](06-resolution-foveation-and-decode-budget.md) | `7c982f6` | Empirical 120 Hz sweep (`4096×2048` → `3072×1536`), `MediaCodecInfo` pixel-rate budget for headset-agnostic presets, live PC CAS (`0 ms` headset GPU). |
 
 ### Minor Quality-of-Life & Packaging Fixes

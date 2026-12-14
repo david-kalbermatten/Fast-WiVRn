@@ -1,6 +1,6 @@
-# Headset GPU sRGB Shader Optimization & Overlay Cost
+# Headset GPU sRGB Shader, Subsampled FDM & Overlay Cost
 
-**Commit:** `0397338`
+**Commits:** `0397338`, `35cf7bf`, `08245a7`
 
 ## 1. Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` (`0397338`)
 
@@ -32,7 +32,40 @@ On Pico 4 (Adreno 650) at `2160×2160 × 2 eyes × 120 Hz = 1.12 Gpx/s`, running
 
 ---
 
-## 2. In-VR Stats Overlay Composition Cost
+## 2. Subsampled Static `XR_FB_foveation` FDM & FP16 Reprojection (`35cf7bf`, `08245a7`)
+
+### Motivation
+Pushing `Headset resolution` to `150%` (`3240×3240` per eye, `21.0 Mpx/frame` ≈ `84 MB` RGBA8/frame) at `120 Hz` on Pico 4 pushed Adreno 650 to `99%` GPU utilization (`FrmGpu = 5.77 ms`, `ATWGPU = 2.00 ms`, `7.77 / 8.33 ms`). When stream foveation is already active (`Balanced` or `Performance`), peripheral swapchain pixels carry lower-frequency video stream data than the center anyway — making hardware Fixed Foveated Rendering (`XR_FB_foveation` + `VK_EXT_fragment_density_map`) a natural fit as long as its peripheral tile density stays at or finer than the decoded video stream.
+
+### Critical Finding: Subsampled Layout Is Mandatory on Adreno
+An A/B test on Pico 4 exposed a major Qualcomm Adreno pitfall:
+- **Without `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT` (non-subsampled FDM):** Adreno still allocates and resolves full-resolution GMEM tiles while paying FDM binning, map-fetch, and coarse-pixel replication overhead. Because `stream_defoveator` is memory-bandwidth-bound rather than ALU-bound, non-subsampled FDM was **`+1.13 ms` slower** (`FrmGpu = 6.90 ms`, `ATWGPU` unchanged at `1.99 ms`), pushing total GPU over the `8.33 ms` 120 Hz budget and causing `FrmLate` micro-stutters.
+- **With `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT` via `XrVulkanSwapchainCreateInfoMETA` (`08245a7`) + FP16 `mediump` color math (`35cf7bf`):** Peripheral tiles are stored compactly in subsampled layout and read natively by the headset compositor (`ATWGPU` dropped **`-29%`** from `2.00 ms` → `1.43 ms`), while `mediump` FP16 runs the Horner sRGB fit and scale/bias at 2× ALU rate with half register pressure (keeping `highp` FP32 UVs; verified `0/256` LSB error in 8-bit sRGB, `0.127 LSB` max float error, `0.622 LSB` max in 10-bit).
+
+### Conservative Selection Rules (`client/scenes/stream.cpp`)
+- Enabled **only** when stream foveation is active (`foveation_mode != off`), FOV is uncropped, neither Meta eye-tracked nor eye-gaze foveation is active, and the runtime exposes `VK_EXT_fragment_density_map` + `XR_FB_foveation*` + `XR_FB_swapchain_update_state` + `XR_META_vulkan_swapchain_create_info` (required to request `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`).
+- Level is chosen conservatively from `ratio = min(stream_eye_w / swapchain_w, stream_eye_h / swapchain_h)`:
+  - `ratio > 0.80` → disabled
+  - `0.60 <= ratio <= 0.80` → `XR_FOVEATION_LEVEL_LOW_FB`
+  - `ratio < 0.60` → `XR_FOVEATION_LEVEL_MEDIUM_FB`
+- Automatic clean fallback to a standard non-foveated swapchain if profile or swapchain creation fails; swapchain recreates cleanly when changing modes or shrinking resolution so FDM stays centered.
+
+### 3-Way A/B (`150%` locked = `3240×3240`, `Performance` `2560×1280` SBS, `120 Hz`, `LayerCnt=1`)
+
+| Metric | Baseline (no FDM, FP32) | Non-subsampled FDM (FP32) | **Subsampled FDM + FP16** | vs. Baseline |
+|---|---:|---:|---:|---:|
+| **`FPS`** | `120.0` (`0` dips) | `120.0` (`6` dips to `113`) | **`120.0 / 120.0` (`min 120.0`, `0/127` dips)** | Locked 120 |
+| **`FrmLate` / `FrmEarly`** | `0` | `FrmLate = 5..6` bursts | **`0 / 127` (`sum = 0`)** | 0 late frames |
+| **`FrmGpu` (med / max)** | `5.77 / 5.91 ms` | `6.90 / 7.51 ms` | **`5.08 / 5.22 ms`** | **`-0.69 ms` (`-12%`)** |
+| **`ATWGPU` (med / max)** | `2.00 ms` | `1.99 / 2.65 ms` | **`1.43 / 1.66 ms`** | **`-0.57 ms` (`-29%`)** |
+| **Total GPU (`Frm + ATW`)** | `7.77 ms` (`93%` budget) | `8.85 ms` (`106%`) | **`6.51 ms` (`78%`, max `6.78 ms`)** | **`-1.26 ms` (`-16%`)** |
+| **`GPU%` @ 587 MHz** | `99%` | `99%` | **`88%`** (`127/127` windows) | **`-11%` GPU load** |
+| **`MTP` (med / max)** | `19.62 ms` | `20.89 ms` | **`18.97 / 19.85 ms`** | **`-0.65 ms`** |
+| **`r2d` / `disp` (med)** | `19.77 / 32.53 ms` | `21.22 / 34.17 ms` | **`19.38 / 31.76 ms`** | **`-0.39 / -0.77 ms`** |
+
+---
+
+## 3. In-VR Stats Overlay Composition Cost
 
 ### Measurement (`3072×1536` SBS, `2160×2160` swapchain, `120 Hz`)
 Toggling the WiVRn stats overlay mid-session moved Pico OpenXR `LayerCnt` from `1` → `2/3`:
