@@ -15,14 +15,19 @@
 
 # What's different in Fast WiVRn
 
-- **Low-latency pipeline enabled by default:** single-stream SBS, PC-side 5-tap CAS sharpening with foveation off, 500 Hz raw tracking, closed-loop adaptive pacing, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
-- **Fixes NVIDIA Linux 10 ms Vulkan fence/semaphore stalls** in Monado (`vkWaitForFences` / `vkWaitSemaphores`), which previously capped 120 Hz headsets to an effective 60 FPS with frame repeating/skipping.
-- **Single-stream side-by-side (SBS) video + dual-NVENC 2-strip P1 encoding** (10-bit HEVC) to eliminate left/right eye micro-asynchrony and reduce decode overhead, paired with **PC-side 5-tap CAS sharpening** (0 ms headset GPU cost).
-- **Decoupled render vs. stream vs. headset swapchain resolution:** streams at **100% native resolution by default** (Virtual Desktop style, clamped to the `4096×2160` 120 Hz hardware decode envelope in SBS mode, at `80 Mbps` default bitrate), caps the headset display swapchain at native resolution so PC supersampling doesn't overload the headset GPU, and replaces the inverted foveation slider with a clear `Stream resolution` (`20%–100%`) slider.
-- **Closed-loop adaptive pacer & asymmetric `app_pacer`:** tracks actual tail decode latencies (including late/evicted frames), adds a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric EMA to eliminate PC-side repeat/skip drops.
-- **500 Hz head & controller tracking** across the full frame period with controller velocity smoothing and 1-frame polling horizon to eliminate oscillation and judder.
-- **Real-time CPU (`rtkit SCHED_RR`) and GPU (`VK_KHR_global_priority`) scheduling** for compositor, encoder, and network threads.
-- **Side-by-side installation with zero config collisions:** ships with its own Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package suffix (`org.meumeu.wivrn.fast`), and isolated XDG config/cache/state directory (`wivrn-fast`, configurable via `-DWIVRN_CONFIG_SUFFIX`).
+Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stream SBS video, 500 Hz raw tracking, closed-loop adaptive pacing, real-time scheduling, `80 Mbps` 10-bit HEVC, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
+
+- **Fixes NVIDIA Linux 10 ms Vulkan stalls:** polls Vulkan fences/semaphores in Monado to eliminate periodic 10 ms wakeups that previously caused frame drops and judder at 120 Hz.
+- **Single-stream side-by-side (SBS) + dual-NVENC 2-strip P1 encoding:** removes left/right eye micro-asynchrony and halves encode/decode overhead (`1.7–2.2 ms` encode on RTX 4090).
+- **Closed-loop adaptive pacer:** tracks tail decode latencies (including late/evicted frames), bounds margin with a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric `app_pacer` EMA to eliminate headset frame repeats (`hrep = 0` at 120 Hz).
+- **500 Hz head & controller tracking:** direct raw tracking fast path with velocity smoothing and bounded extrapolation for responsive, overshoot-free controller movement.
+- **Streamlined resolution & decoder-budgeted foveation:** decouples **Render resolution** (PC supersampling), **Foveation** (`Off`, `Balanced`, `Performance`, plus `Custom` under Extended config), and **Headset resolution** (swapchain output). Automatically sizes the video stream from the headset's measured `MediaCodec` throughput and refresh rate so every headset stays inside its low-latency decode envelope.
+- **Live PC-side sharpening (CAS) & faster headset shader:** optional 5-tap AMD FidelityFX CAS in **Post-processing** (`0%` default, live-adjustable in VR, `0 ms` headset GPU cost), plus a bit-exact branchless sRGB→linear shader on the headset (`99% → 36%` Adreno GPU load at `2160×2160 @ 120 Hz`).
+- **Real-time CPU & GPU scheduling:** `SCHED_RR` priority via `rtkit` (including XDG Desktop Portal support inside Flatpak) and `VK_KHR_global_priority`, protecting VR streaming from background desktop load.
+- **VR-friendly UI & side-by-side install:** `±1` step buttons on all sliders, separate Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package (`org.meumeu.wivrn.fast`), and isolated XDG config dir (`wivrn-fast`).
+
+> [!NOTE]
+> For root causes, design rationale, and benchmark measurements behind each change, see the [Technical Research & Benchmark Notes](research/README.md).
 
 # About
 
