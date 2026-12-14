@@ -3,21 +3,32 @@
 **Commit:** `7c982f6`
 
 ## 1. Problem
-- Exposing an unconstrained `Stream resolution` slider alongside `Render resolution` and server-side `Disable foveation` created conflicting settings and made it easy to either starve visual quality (e.g., `50%` linear stream) or overload the headset's hardware video decoder and OpenXR swapchain limit.
-- Pushing headset swapchain resolution above `2560×2560` on Pico 4 triggered `Swapchain size larger than maximum 2560x2560`, spiked `FrmGpu`, and contended with MediaCodec memory bandwidth.
+- Exposing an unconstrained `Stream resolution` slider alongside `Render resolution` and server-side `Disable foveation` created conflicting settings and made it easy to either starve visual quality (e.g., `50%` linear stream) or overload the headset's hardware video decoder and GPU memory bandwidth.
+- Pushing both an over-budget foveated stream (`3584×1792`–`4096×2048` SBS) and a large headset swapchain simultaneously spiked `vdec` tail latency and GPU/MediaCodec memory-bandwidth contention.
 - Hardcoding stream percentages for Pico 4 would not generalize across headsets with different panels, SoCs (XR2 Gen 1 vs Gen 2 / Gen 2+), codecs (HEVC vs AV1), or refresh rates (72 / 90 / 120 Hz).
 
-## 2. Empirical 120 Hz Sweep on Pico 4 (`130%` Render, `70 Mbps` HEVC 10-bit)
+## 2. Empirical 120 Hz Sweep on Pico 4 (`70 Mbps` HEVC 10-bit)
+
+```mermaid
+xychart-beta
+    title "Pico 4 120 Hz Decode Tail Latency (vdec p95 vs 8.33 ms Frame Period)"
+    x-axis ["4096x2048 Fov", "3584x1792 Fov", "3072x1536 Bal", "2560x1280 Perf", "3584x1792 Lin"]
+    y-axis "vdec p95 (ms)" 0 --> 9.5
+    bar [8.43, 7.48, 5.50, 5.59, 4.80]
+    line [8.33, 8.33, 8.33, 8.33, 8.33]
+```
 
 | Configuration | Encoded SBS | Swapchain | `enc` | `vdec` (p50 / p95) | `dec` (p50 / p95) | `FrmGpu` / `ATW` | `disp` / `r2d` | Steady-State Smoothness |
 |---|---|---|---:|---:|---:|---:|---:|---|
 | `Off` linear (`83%`) | `3584×1792` | `1792×1792` | `1.95 ms` | `~4.1 / 4.8 ms` | `~6.5 / 7.5 ms` | `~0.9 / 1.1 ms` | `25.0 / 15.6 ms` | `hrep ≈ 0`, `VsyncDelay=0` |
 | Foveated `95%` + `120%` headset | `4096×2048` | `2592×2592`* | `2.71 ms` | `5.76 / 8.43 ms` | `9.52 / 12.72 ms` | `3.18 / 1.55 ms` | `33.1 / 17.2 ms` | `vdec > 8.33 ms` overruns, heavy `hrep` |
-| Foveated `83%` + `120%` headset | `3584×1792` | `2592×2592`* | `2.16 ms` | `4.91 / 6.71 ms` | `8.13 / 10.55 ms` | `3.12 / 1.56 ms` | `31.7 / 17.2 ms` | Exceeds `2560` max, `hrep=612` |
+| Foveated `83%` + `120%` headset | `3584×1792` | `2592×2592`* | `2.16 ms` | `4.91 / 6.71 ms` | `8.13 / 10.55 ms` | `3.12 / 1.56 ms` | `31.7 / 17.2 ms` | Over-budget foveated stream + bandwidth contention, `hrep=612` |
 | Foveated `83%` + `100%` headset | `3584×1792` | `2160×2160` | `2.16 ms` | `5.07 / 7.48 ms` | `8.15 / 11.20 ms` | `2.59 / 1.30 ms` | `31.3 / 16.6 ms` | `GPU 36%`, `hrep=299` (`50/95` win) |
-| **Foveated `70%` + `100%` headset** | **`3072×1536`** | **`2160×2160`** | **`1.70 ms`** | **`4.63 / 5.50 ms`** | **`7.21 / 8.74 ms`** | **`2.56 / 1.30 ms`** | **`30.1 / 16.6 ms`** | **`hrep=0` (21/25 steady song windows); sharper than `83%` linear** |
+| **Foveated `70%` (`Balanced`) + `100%` headset** | **`3072×1536`** | **`2160×2160`** | **`1.70 ms`** | **`4.63 / 5.50 ms`** | **`7.21 / 8.74 ms`** | **`2.56 / 1.30 ms`** | **`30.1 / 16.6 ms`** | **`hrep=0` (21/25 steady song windows); sharper than `83%` linear** |
+| **Foveated `59%` (`Performance`) + `150%` locked**† | **`2560×1280`** | **`3240×3240`**\* | **`1.32 ms`** | **`4.24 / 5.59 ms`** | **`6.51 / 8.32 ms`** | **`5.08 / 1.43 ms`** | **`31.8 / 19.4 ms`** | **Locked `120/120 FPS`, `0` `FrmLate`, `GPU 88%` (with subsampled FDM + FP16)** |
 
-*\*Exceeded Pico 4's `XrViewConfigurationView::maxImageRectWidth/Height` (`2560×2560`).*
+*\*Logs a warning for exceeding Pico 4's soft `XrViewConfigurationView::maxImageRectWidth/Height` (`2560×2560`), which is **not** a hard OpenXR/Vulkan swapchain cap (Pico accepts up to `16384×16384`). The `hrep=612` at `83% + 120%` was caused by the over-budget `3584×1792` foveated stream + memory-bandwidth contention (and pre-`3d62676` pacer clamping), not by crossing `2560×2560` — as confirmed by the `150%` (`3240×3240`) run holding locked `120 FPS` once paired with `Performance` (`2560×1280` SBS) and subsampled `XR_FB_foveation` + FP16 ([05 — Headset GPU sRGB, Subsampled FDM & Overlay Cost](05-headset-gpu-srgb-and-overlay.md)).*
+*†Measured after `3d62676`, `35cf7bf`, and `08245a7` at `150%` Render + `150%` Headset resolution.*
 
 ### Key Empirical Findings
 1. **The decode limiter is pixel rate (`px/s`), not panel `%`.**
@@ -28,6 +39,17 @@
    - At `3072×1536` (`46%` of `D_meas`), `vdec` p95 dropped to `5.50 ms` (max `6.11 ms`), `enc` dropped to `1.70 ms`, `hrep` hit `0`, bits/pixel increased `+36%`, and perceived visual quality beat the earlier `83%` linear "golden run" thanks to full `100%` native `2160×2160` output + `130%` center density.
 
 ## 3. Headset-Agnostic Implementation
+
+```mermaid
+flowchart LR
+    MC["MediaCodecInfo (D_meas px/s) + Target FPS"] --> B["s_budget(f) = sqrt((D_meas / fps) * f / (2 * W * H))"]
+    PR["Foveation Preset (Off / Balanced / Performance)"] --> B
+    RR["Render Resolution (PC Supersampling)"] --> ENC["foveation.comp + Optional PC CAS -> SBS Stream"]
+    B --> ENC
+    ENC --> DEC["Headset MediaCodec Decode"]
+    HR["Headset Resolution (Swapchain)"] --> DEF["stream_defoveator + Conservative Subsampled FDM"]
+    DEC --> DEF
+```
 
 ### Hardware Throughput Query (`client/decoder/android/android_decoder.cpp`)
 - Queries `MediaCodecList` → `VideoCapabilities.getAchievableFrameRatesFor(3840, 2160)` (actual CTS-benchmarked silicon speed, taking the lower bound of the range) per codec (`HEVC`, `AV1`, `H.264`), falling back to `getSupportedFrameRatesFor * 0.75` or `1.2 Gpx/s`, clamped to `[0.8, 2.5] Gpx/s`.

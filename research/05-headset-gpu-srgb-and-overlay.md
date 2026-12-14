@@ -52,6 +52,15 @@ An A/B test on Pico 4 exposed a major Qualcomm Adreno pitfall:
 
 ### 3-Way A/B (`150%` locked = `3240×3240`, `Performance` `2560×1280` SBS, `120 Hz`, `LayerCnt=1`)
 
+```mermaid
+xychart-beta
+    title "Pico 4 Total GPU Time at 3240x3240 @ 120 Hz (Budget: 8.33 ms)"
+    x-axis ["Baseline (no FDM)", "Non-subsampled FDM", "Subsampled FDM + FP16"]
+    y-axis "Total GPU: FrmGpu + ATWGPU (ms)" 0 --> 10
+    bar [7.77, 8.85, 6.51]
+    line [8.33, 8.33, 8.33]
+```
+
 | Metric | Baseline (no FDM, FP32) | Non-subsampled FDM (FP32) | **Subsampled FDM + FP16** | vs. Baseline |
 |---|---:|---:|---:|---:|
 | **`FPS`** | `120.0` (`0` dips) | `120.0` (`6` dips to `113`) | **`120.0 / 120.0` (`min 120.0`, `0/127` dips)** | Locked 120 |

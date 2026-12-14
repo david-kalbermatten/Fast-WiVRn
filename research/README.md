@@ -1,13 +1,27 @@
 # Fast WiVRn — Technical Research & Benchmark Index
 
-This directory documents the root causes, implementations, and empirical measurements behind the Fast WiVRn fork. Each document covers a specific subsystem change and its measured impact.
+Root causes, designs, and before/after measurements behind the Fast WiVRn fork.
+
+## End-to-End Pipeline
+
+```mermaid
+flowchart LR
+    T["500 Hz Raw Tracking (04)"] --> G["Game + Monado NVIDIA Poll Wait (01)"]
+    G --> E["SBS Pack + PC CAS + Dual-NVENC P1 (02)"]
+    E --> N["Network + RT Scheduling (01)"]
+    N --> D["MediaCodec Decode Budgeted (06)"]
+    D --> R["FP16 Horner Defoveate + Subsampled FDM (05)"]
+    R --> A["Headset ATW Compositor"]
+    D -. "All frame timings (incl. late)" .-> P["Closed-Loop Adaptive Pacer (03)"]
+    P -. "Wake time (hard-clamped)" .-> G
+```
 
 ## Test Baseline
 
-- **Host:** Nobara Linux 44, NVIDIA RTX 4090, NVENC HEVC 10-bit (`P1`, single-pass, dual-NVENC 2-strip split).
-- **Headset:** Pico 4 (Snapdragon XR2 Gen 1, Adreno 650, `2160×2160` per eye, `maxImageRect = 2560×2560`), `120 Hz` (`8.33 ms` frame period), Gigabit USB-Ethernet.
-- **Workloads:** Beat Saber (fast controller swings, high-contrast scenes) and *TWD: Saints & Sinners – Chapter 2* (simultaneous head rotation and held-object motion).
-- **Measurement gates:** Only steady-state `XR_SESSION_STATE_FOCUSED` gameplay windows with `LayerCnt=1` (in-VR stats overlay off) are counted; menu transitions and overlay frames are analyzed separately.
+- **Host:** Nobara Linux 44, RTX 4090, NVENC HEVC 10-bit (`P1`, single-pass, dual-NVENC 2-strip split).
+- **Headset:** Pico 4 (XR2 Gen 1, Adreno 650, `2160×2160`/eye, soft `maxImageRect = 2560×2560`, Vulkan max `16384×16384`), `120 Hz` (`8.33 ms`), Gigabit USB-Ethernet.
+- **Workloads:** Beat Saber and *TWD: Saints & Sinners – Chapter 2*.
+- **Gate:** Only steady-state `XR_SESSION_STATE_FOCUSED` gameplay windows with `LayerCnt=1` (in-VR stats overlay off) are counted; overlay overhead is measured separately in [05](05-headset-gpu-srgb-and-overlay.md).
 
 ## Topics
 

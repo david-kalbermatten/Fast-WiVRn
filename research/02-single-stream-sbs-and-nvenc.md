@@ -19,10 +19,21 @@
 
 ### Result
 - Eliminated inter-eye decode desync completely (immediate subjective clarity improvement).
-- NVENC encode times (RTX 4090, 10-bit HEVC):
-  - `3072×1536` SBS: **`1.70 ms`** median
-  - `3584×1792` SBS: **`1.95–2.16 ms`** median
-  - `4096×2048` SBS: **`2.71 ms`** median
+
+```mermaid
+xychart-beta
+    title "RTX 4090 Dual-NVENC 2-Strip P1 Encode Time (HEVC 10-bit, median ms)"
+    x-axis ["2560x1280 Perf", "3072x1536 Bal", "3584x1792 Off", "4096x2048 Max"]
+    y-axis "Encode time (ms)" 0 --> 3.2
+    bar [1.32, 1.70, 2.05, 2.71]
+```
+
+| SBS Stream | Encode (median) |
+|---|---:|
+| `2560×1280` (`Performance`) | **`1.32 ms`** |
+| `3072×1536` (`Balanced`) | **`1.70 ms`** |
+| `3584×1792` (`Off` / linear) | **`1.95–2.16 ms`** |
+| `4096×2048` | **`2.71 ms`** |
 
 ---
 
