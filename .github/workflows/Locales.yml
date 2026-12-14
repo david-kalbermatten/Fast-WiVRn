@@ -1,5 +1,15 @@
 name: Locales
-on: [push, pull_request]
+on:
+  push:
+    branches: [main, future]
+    paths-ignore:
+      - '**.md'
+      - 'research/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'research/**'
+  workflow_dispatch:
 jobs:
   locale-check:
     name: Locale check
