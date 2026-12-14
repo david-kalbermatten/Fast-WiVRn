@@ -2,7 +2,7 @@
 
 **Commits:** [`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062), [`967adae`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/967adae448655b909c78e247756d3e46be48ad49)
 
-## 1. Single-Stream Side-by-Side (SBS) + Dual-NVENC 2-Strip P1 ([`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062))
+## Single-Stream Side-by-Side (SBS) + Dual-NVENC 2-Strip P1 ([`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062))
 
 ### Problem
 1. Encoding left and right eyes as two independent video streams caused subtle inter-eye micro-asynchrony (one eye could finish decoding slightly before the other) and doubled NVENC/MediaCodec submission overhead.
@@ -37,7 +37,7 @@ xychart-beta
 
 ---
 
-## 2. Redundant NVENC Bitrate/Framerate Reconfiguration Fix ([`967adae`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/967adae448655b909c78e247756d3e46be48ad49))
+## Redundant NVENC Bitrate/Framerate Reconfiguration Fix ([`967adae`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/967adae448655b909c78e247756d3e46be48ad49))
 
 ### Problem
 In `server/driver/wivrn_session.cpp`, `operator()(const from_headset::settings_changed &)` unconditionally called `compositor.set_bitrate(settings.bitrate_bps)` and `compositor.set_framerate(...)` on every incoming `settings_changed` packet—even when bitrate and refresh rate had not changed.

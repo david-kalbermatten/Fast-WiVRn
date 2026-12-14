@@ -2,7 +2,7 @@
 
 **Commits:** [`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333), [`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339)
 
-## 1. Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` ([`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333))
+## Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` ([`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333))
 
 ### Problem
 WiVRn creates its OpenXR stream swapchain as `VK_FORMAT_R8G8B8A8_SRGB`. Because the decoded HEVC frame is already sRGB-encoded (and OpenXR swapchains do not expose `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` for an `UNORM` view), `client/shaders/reprojection.glsl` had to convert `sRGB → linear` in the fragment shader so the GPU ROP could convert `linear → sRGB` back on write.
@@ -32,7 +32,7 @@ On Pico 4 (Adreno 650) at `2160×2160 × 2 eyes × 120 Hz = 1.12 Gpx/s`, running
 
 ---
 
-## 2. Subsampled Static `XR_FB_foveation` FDM & FP16 Reprojection ([`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339))
+## Subsampled Static `XR_FB_foveation` FDM & FP16 Reprojection ([`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339))
 
 ### Motivation
 Pushing `Headset resolution` to `150%` (`3240×3240` per eye, `21.0 Mpx/frame` ≈ `84 MB` RGBA8/frame) at `120 Hz` on Pico 4 pushed Adreno 650 to `99%` GPU utilization (`FrmGpu = 5.77 ms`, `ATWGPU = 2.00 ms`, `7.77 / 8.33 ms`). When stream foveation is already active (`Balanced` or `Performance`), peripheral swapchain pixels carry lower-frequency video stream data than the center anyway — making hardware Fixed Foveated Rendering (`XR_FB_foveation` + `VK_EXT_fragment_density_map`) a natural fit as long as its peripheral tile density stays at or finer than the decoded video stream.
@@ -74,7 +74,7 @@ xychart-beta
 
 ---
 
-## 3. In-VR Stats Overlay Composition Cost
+## In-VR Stats Overlay Composition Cost
 
 ### Measurement (`3072×1536` SBS, `2160×2160` swapchain, `120 Hz`)
 Toggling the WiVRn stats overlay mid-session moved Pico OpenXR `LayerCnt` from `1` → `2/3`:
