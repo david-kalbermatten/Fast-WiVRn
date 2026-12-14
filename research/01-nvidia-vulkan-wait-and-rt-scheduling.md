@@ -1,8 +1,8 @@
 # NVIDIA Vulkan Fence/Semaphore Stalls & Real-Time Scheduling
 
-**Commits:** `2abcbb0`, `0566d97`, `693d75a`
+**Commits:** [`2abcbb0`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2abcbb0ac12f7a3e690ddc4fa6fc9517a2c87423), [`0566d97`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0566d9726b260db128d2221380f244b2c407c597), [`693d75a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/693d75a19dd154bfb57dd7c35296763f85114a85)
 
-## 1. NVIDIA Vulkan Wait Stalls (`2abcbb0`)
+## 1. NVIDIA Vulkan Wait Stalls ([`2abcbb0`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2abcbb0ac12f7a3e690ddc4fa6fc9517a2c87423))
 
 ### Problem
 On NVIDIA Linux drivers, Monado's blocking `vkWaitForFences` / `vkWaitSemaphores` calls periodically stalled for ~10 ms after GPU work had already completed, causing missed 120 Hz frame deadlines (`8.33 ms` period) and erratic `app_pacer` timing.
@@ -15,7 +15,7 @@ Eliminated periodic 10 ms compositor/waiter wakeup stalls and stabilized frame-t
 
 ---
 
-## 2. Real-Time CPU & GPU Scheduling (`0566d97`, `693d75a`)
+## 2. Real-Time CPU & GPU Scheduling ([`0566d97`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0566d9726b260db128d2221380f244b2c407c597), [`693d75a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/693d75a19dd154bfb57dd7c35296763f85114a85))
 
 ### Problem
 WiVRn is a real-time streaming pipeline, but desktop background workloads (e.g., OBS, desktop compositors, launchers) could preempt compositor, encoder, and network threads and introduce frame-time spikes.
@@ -24,7 +24,7 @@ Inside Flatpak, direct `rtkit` D-Bus calls (`org.freedesktop.RealtimeKit1`) fail
 
 ### Implementation
 - **`server/utils/rt_priority.h`:** Requests `SCHED_RR` priority 20 for latency-critical threads (`compositor`, `encoder_work`, `video_sender`, `session_net`, `app_gpu_waiter`) and `nice -15` for `pacer_worker`.
-- **Flatpak Realtime Portal (`693d75a`):** Detects `/.flatpak-info` and routes real-time requests through the session bus `org.freedesktop.portal.Realtime.MakeThreadRealtimeWithPID` / `MakeThreadHighPriorityWithPID`, allowing Flatpak builds to obtain `SCHED_RR` without host privileges.
+- **Flatpak Realtime Portal ([`693d75a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/693d75a19dd154bfb57dd7c35296763f85114a85)):** Detects `/.flatpak-info` and routes real-time requests through the session bus `org.freedesktop.portal.Realtime.MakeThreadRealtimeWithPID` / `MakeThreadHighPriorityWithPID`, allowing Flatpak builds to obtain `SCHED_RR` without host privileges.
 - **Vulkan Queue Priority:** Requests `VK_QUEUE_GLOBAL_PRIORITY_REALTIME_KHR` / `HIGH_KHR` via `VK_KHR_global_priority` when the process has `cap_sys_nice`, gracefully falling back to `MEDIUM`.
 
 ### Result

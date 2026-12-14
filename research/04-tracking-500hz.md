@@ -1,6 +1,6 @@
 # 500 Hz Tracking Fast Path & Extrapolation Tuning
 
-**Commit:** `c57f6c8`
+**Commit:** [`c57f6c8`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/c57f6c8796123e91249a06ceb5b8d4183e3ec203)
 
 ## Problem
 Controllers felt slightly sluggish and exhibited micro-oscillation during fast Beat Saber swings and simultaneous head + hand motion. Buffered tracking paths added extra sample age before prediction, and unconstrained linear/angular extrapolation amplified noise when predicting further ahead.

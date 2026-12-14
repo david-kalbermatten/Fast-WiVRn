@@ -1,8 +1,8 @@
 # Headset GPU sRGB Shader, Subsampled FDM & Overlay Cost
 
-**Commits:** `0397338`, `35cf7bf`, `08245a7`
+**Commits:** [`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333), [`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339)
 
-## 1. Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` (`0397338`)
+## 1. Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` ([`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333))
 
 ### Problem
 WiVRn creates its OpenXR stream swapchain as `VK_FORMAT_R8G8B8A8_SRGB`. Because the decoded HEVC frame is already sRGB-encoded (and OpenXR swapchains do not expose `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` for an `UNORM` view), `client/shaders/reprojection.glsl` had to convert `sRGB → linear` in the fragment shader so the GPU ROP could convert `linear → sRGB` back on write.
@@ -32,7 +32,7 @@ On Pico 4 (Adreno 650) at `2160×2160 × 2 eyes × 120 Hz = 1.12 Gpx/s`, running
 
 ---
 
-## 2. Subsampled Static `XR_FB_foveation` FDM & FP16 Reprojection (`35cf7bf`, `08245a7`)
+## 2. Subsampled Static `XR_FB_foveation` FDM & FP16 Reprojection ([`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339))
 
 ### Motivation
 Pushing `Headset resolution` to `150%` (`3240×3240` per eye, `21.0 Mpx/frame` ≈ `84 MB` RGBA8/frame) at `120 Hz` on Pico 4 pushed Adreno 650 to `99%` GPU utilization (`FrmGpu = 5.77 ms`, `ATWGPU = 2.00 ms`, `7.77 / 8.33 ms`). When stream foveation is already active (`Balanced` or `Performance`), peripheral swapchain pixels carry lower-frequency video stream data than the center anyway — making hardware Fixed Foveated Rendering (`XR_FB_foveation` + `VK_EXT_fragment_density_map`) a natural fit as long as its peripheral tile density stays at or finer than the decoded video stream.
@@ -40,7 +40,7 @@ Pushing `Headset resolution` to `150%` (`3240×3240` per eye, `21.0 Mpx/frame` �
 ### Critical Finding: Subsampled Layout Is Mandatory on Adreno
 An A/B test on Pico 4 exposed a major Qualcomm Adreno pitfall:
 - **Without `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT` (non-subsampled FDM):** Adreno still allocates and resolves full-resolution GMEM tiles while paying FDM binning, map-fetch, and coarse-pixel replication overhead. Because `stream_defoveator` is memory-bandwidth-bound rather than ALU-bound, non-subsampled FDM was **`+1.13 ms` slower** (`FrmGpu = 6.90 ms`, `ATWGPU` unchanged at `1.99 ms`), pushing total GPU over the `8.33 ms` 120 Hz budget and causing `FrmLate` micro-stutters.
-- **With `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT` via `XrVulkanSwapchainCreateInfoMETA` (`08245a7`) + FP16 `mediump` color math (`35cf7bf`):** Peripheral tiles are stored compactly in subsampled layout and read natively by the headset compositor (`ATWGPU` dropped **`-29%`** from `2.00 ms` → `1.43 ms`), while `mediump` FP16 runs the Horner sRGB fit and scale/bias at 2× ALU rate with half register pressure (keeping `highp` FP32 UVs; verified `0/256` LSB error in 8-bit sRGB, `0.127 LSB` max float error, `0.622 LSB` max in 10-bit).
+- **With `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT` via `XrVulkanSwapchainCreateInfoMETA` ([`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339)) + FP16 `mediump` color math ([`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3)):** Peripheral tiles are stored compactly in subsampled layout and read natively by the headset compositor (`ATWGPU` dropped **`-29%`** from `2.00 ms` → `1.43 ms`), while `mediump` FP16 runs the Horner sRGB fit and scale/bias at 2× ALU rate with half register pressure (keeping `highp` FP32 UVs; verified `0/256` LSB error in 8-bit sRGB, `0.127 LSB` max float error, `0.622 LSB` max in 10-bit).
 
 ### Conservative Selection Rules (`client/scenes/stream.cpp`)
 - Enabled **only** when stream foveation is active (`foveation_mode != off`), FOV is uncropped, neither Meta eye-tracked nor eye-gaze foveation is active, and the runtime exposes `VK_EXT_fragment_density_map` + `XR_FB_foveation*` + `XR_FB_swapchain_update_state` + `XR_META_vulkan_swapchain_create_info` (required to request `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`).

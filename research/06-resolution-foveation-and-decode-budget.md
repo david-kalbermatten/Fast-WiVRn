@@ -1,6 +1,6 @@
 # Decoupled Resolution, Foveation Sweep & Decode-Throughput Budget
 
-**Commit:** `7c982f6`
+**Commit:** [`7c982f6`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/7c982f62f087f8078e8fe01a62a5741c8b665ade)
 
 ## 1. Problem
 - Exposing an unconstrained `Stream resolution` slider alongside `Render resolution` and server-side `Disable foveation` created conflicting settings and made it easy to either starve visual quality (e.g., `50%` linear stream) or overload the headset's hardware video decoder and GPU memory bandwidth.
@@ -27,8 +27,8 @@ xychart-beta
 | **Foveated `70%` (`Balanced`) + `100%` headset** | **`3072×1536`** | **`2160×2160`** | **`1.70 ms`** | **`4.63 / 5.50 ms`** | **`7.21 / 8.74 ms`** | **`2.56 / 1.30 ms`** | **`30.1 / 16.6 ms`** | **`hrep=0` (21/25 steady song windows); sharper than `83%` linear** |
 | **Foveated `59%` (`Performance`) + `150%` locked**† | **`2560×1280`** | **`3240×3240`**\* | **`1.32 ms`** | **`4.24 / 5.59 ms`** | **`6.51 / 8.32 ms`** | **`5.08 / 1.43 ms`** | **`31.8 / 19.4 ms`** | **Locked `120/120 FPS`, `0` `FrmLate`, `GPU 88%` (with subsampled FDM + FP16)** |
 
-*\*Logs a warning for exceeding Pico 4's soft `XrViewConfigurationView::maxImageRectWidth/Height` (`2560×2560`), which is **not** a hard OpenXR/Vulkan swapchain cap (Pico accepts up to `16384×16384`). The `hrep=612` at `83% + 120%` was caused by the over-budget `3584×1792` foveated stream + memory-bandwidth contention (and pre-`3d62676` pacer clamping), not by crossing `2560×2560` — as confirmed by the `150%` (`3240×3240`) run holding locked `120 FPS` once paired with `Performance` (`2560×1280` SBS) and subsampled `XR_FB_foveation` + FP16 ([05 — Headset GPU sRGB, Subsampled FDM & Overlay Cost](05-headset-gpu-srgb-and-overlay.md)).*
-*†Measured after `3d62676`, `35cf7bf`, and `08245a7` at `150%` Render + `150%` Headset resolution.*
+*\*Logs a warning for exceeding Pico 4's soft `XrViewConfigurationView::maxImageRectWidth/Height` (`2560×2560`), which is **not** a hard OpenXR/Vulkan swapchain cap (Pico accepts up to `16384×16384`). The `hrep=612` at `83% + 120%` was caused by the over-budget `3584×1792` foveated stream + memory-bandwidth contention (and pre-[`3d62676`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/3d6267622d9b03ce2fcebca155dff11ef1655dff) pacer clamping), not by crossing `2560×2560` — as confirmed by the `150%` (`3240×3240`) run holding locked `120 FPS` once paired with `Performance` (`2560×1280` SBS) and subsampled `XR_FB_foveation` + FP16 ([05 — Headset GPU sRGB, Subsampled FDM & Overlay Cost](05-headset-gpu-srgb-and-overlay.md)).*
+*†Measured after [`3d62676`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/3d6267622d9b03ce2fcebca155dff11ef1655dff), [`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), and [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339) at `150%` Render + `150%` Headset resolution.*
 
 ### Key Empirical Findings
 1. **The decode limiter is pixel rate (`px/s`), not panel `%`.**
