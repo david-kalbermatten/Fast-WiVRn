@@ -511,13 +511,20 @@ void wivrn_session::operator()(from_headset::headset_info_packet &&)
 
 void wivrn_session::operator()(const from_headset::settings_changed & settings)
 {
-	*this->settings.lock() = settings;
+	from_headset::settings_changed prev;
+	{
+		auto locked_settings = this->settings.lock();
+		prev = *locked_settings;
+		*locked_settings = settings;
+	}
 
-	if (settings.bitrate_bps != 0)
+	if (settings.bitrate_bps != 0 and settings.bitrate_bps != prev.bitrate_bps)
 		compositor.set_bitrate(settings.bitrate_bps);
 
-	if (settings.preferred_refresh_rate != 0)
-		compositor.set_framerate(settings.preferred_refresh_rate / settings.fps_divider);
+	const float prev_fps = prev.preferred_refresh_rate != 0 ? prev.preferred_refresh_rate / prev.fps_divider : 0.0f;
+	const float new_fps = settings.preferred_refresh_rate != 0 ? settings.preferred_refresh_rate / settings.fps_divider : 0.0f;
+	if (new_fps != 0 and new_fps != prev_fps)
+		compositor.set_framerate(new_fps);
 
 	if (not settings.mirror_gamepad and uinput_handler)
 		uinput_handler->destroy_gamepad();
