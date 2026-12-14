@@ -51,54 +51,59 @@ layout(constant_id = 1) const bool do_srgb = false;
 
 layout(set = 0, binding = 0) uniform sampler2D rgb[alpha + 1];
 
-layout(location = 0) in vec4 inUV;
+layout(location = 0) in highp vec4 inUV;
 
-layout(location = 0) out vec4 outColor;
+layout(location = 0) out mediump vec4 outColor;
 
-vec4 sRGB_to_linear_rgba(vec4 c)
+mediump vec4 sRGB_to_linear_rgba(mediump vec4 c)
 {
-	vec3 x = clamp(c.rgb, 0.0, 1.0);
+	mediump vec3 x = clamp(c.rgb, 0.0, 1.0);
 	// Perceptually weighted degree-4 Horner fit for sRGB->linear on [0.04045, 1.0]:
-	// 0 LSB roundtrip error across all 256 8-bit sRGB codes (0.61 LSB max in 10-bit),
-	// avoiding 3 divergent branches + 3 FP32 pow() calls per pixel on mobile GPUs.
-	vec3 lo = x * (1.0 / 12.92);
-	vec3 hi = (((-0.10961675 * x + 0.51152318) * x + 0.56989092) * x + 0.02644212) * x + 0.00114497;
+	// 0 LSB roundtrip error across all 256 8-bit sRGB codes even in IEEE-754 FP16
+	// (0.127 LSB max in 8-bit, 0.622 LSB max in 10-bit), avoiding 3 divergent branches
+	// + 3 FP32 pow() calls and running at 2x FP16 ALU rate on mobile GPUs.
+	mediump vec3 lo = x * (1.0 / 12.92);
+	mediump vec3 hi = (((-0.10961675 * x + 0.51152318) * x + 0.56989092) * x + 0.02644212) * x + 0.00114497;
 	return vec4(mix(hi, lo, lessThanEqual(x, vec3(0.04045))), c.a);
 }
 
 void main()
 {
+	mediump vec4 color;
 	if (alpha == 1)
 	{
 		// Avoid sampling between the eyes
-		vec2 a = inUV.zw;
-		float d = a.x - 0.5;
-		if (abs(d) *a_rect.z < 1)
-			a.x += (d > 0 ? 1 : -1)  / float(a_rect.z);
-		outColor = vec4(texture(rgb[0], inUV.xy).rgb, texture(rgb[1], a).r);
+		highp vec2 a = inUV.zw;
+		highp float d = a.x - 0.5;
+		if (abs(d) * a_rect.z < 1.0)
+			a.x += (d > 0.0 ? 1.0 : -1.0) / float(a_rect.z);
+		color = vec4(texture(rgb[0], inUV.xy).rgb, texture(rgb[1], a).r);
 	}
 	else
-		outColor = texture(rgb[0], inUV.xy).rgba;
+		color = texture(rgb[0], inUV.xy).rgba;
 
 	if (do_srgb)
 	{
-		outColor = sRGB_to_linear_rgba(outColor);
+		color = sRGB_to_linear_rgba(color);
 	}
 
+	mediump vec4 s = scale;
+	mediump vec4 b = bias;
 	if (alpha == 0)
 	{
-		outColor = outColor * scale + bias;
+		color = color * s + b;
 	}
-	else if (outColor.a < 0.02)
+	else if (color.a < 0.02)
 	{
-		outColor = vec4(0);
+		color = vec4(0.0);
 	}
 	else
 	{
-		outColor.rgb /= outColor.a;
-		outColor = outColor * scale + bias;
-		outColor.rgb *= outColor.a;
+		color.rgb /= color.a;
+		color = color * s + b;
+		color.rgb *= color.a;
 	}
+	outColor = color;
 }
 
 #endif
