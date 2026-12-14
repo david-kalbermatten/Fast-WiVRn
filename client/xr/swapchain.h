@@ -42,6 +42,7 @@ private:
 	vk::Format format_;
 
 	std::vector<vk::Image> images_;
+	std::vector<vk::Image> foveation_images_;
 
 public:
 	swapchain() = default;
@@ -55,7 +56,9 @@ public:
 	        int sample_count = 1,
 	        uint32_t array_size = 1,
 	        bool foveation = false,
-	        bool transfer_dst = false);
+	        bool transfer_dst = false,
+	        bool foveation_offset = false,
+	        bool foveation_subsampled = false);
 
 	int32_t width() const
 	{
@@ -76,6 +79,10 @@ public:
 	const std::vector<vk::Image> & images() const
 	{
 		return images_;
+	}
+	const std::vector<vk::Image> & foveation_images() const
+	{
+		return foveation_images_;
 	}
 	vk::Image image(size_t i) const
 	{

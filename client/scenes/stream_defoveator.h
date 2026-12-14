@@ -51,6 +51,7 @@ class stream_defoveator
 	// Destination images
 	std::vector<vk::Image> output_images;
 	std::vector<vk::raii::ImageView> output_image_views;
+	std::vector<vk::raii::ImageView> foveation_image_views;
 	std::vector<vk::raii::Framebuffer> framebuffers;
 	vk::Extent2D output_extent;
 
@@ -77,7 +78,8 @@ public:
 	        vk::raii::PhysicalDevice & physical_device,
 	        std::vector<vk::Image> output_images,
 	        vk::Extent2D output_extent,
-	        vk::Format format);
+	        vk::Format format,
+	        std::vector<vk::Image> foveation_images = {});
 
 	stream_defoveator(const stream_defoveator &) = delete;
 

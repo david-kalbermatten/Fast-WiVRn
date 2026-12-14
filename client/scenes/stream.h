@@ -153,6 +153,9 @@ private:
 	}
 
 	client_foveation::center foveation_center;
+	std::optional<utils::handle<XrFoveationProfileFB>> static_foveation_profile;
+	XrFoveationLevelFB active_static_foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
+	bool static_foveation_failed = false;
 	xr::swapchain swapchain;
 
 	std::optional<audio> audio_handle;
@@ -308,7 +311,8 @@ private:
 	void send_derived_pose();
 
 	void setup(const to_headset::video_stream_description &);
-	void setup_reprojection_swapchain(uint32_t width, uint32_t height, bool foveation);
+	XrFoveationLevelFB desired_static_foveation_level(uint32_t width, uint32_t height, bool cropped) const;
+	void setup_reprojection_swapchain(uint32_t width, uint32_t height, bool meta_foveation, XrFoveationLevelFB static_foveation_level);
 	void ensure_swapchain(bool cropped, uint32_t width, uint32_t height);
 
 	vk::raii::QueryPool query_pool = nullptr;

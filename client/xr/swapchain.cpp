@@ -33,7 +33,9 @@ xr::swapchain::swapchain(
         int sample_count,
         uint32_t array_size,
         bool foveation,
-        bool transfer_dst) :
+        bool transfer_dst,
+        bool foveation_offset,
+        bool foveation_subsampled) :
         width_(width),
         height_(height),
         sample_count_(sample_count),
@@ -61,15 +63,24 @@ xr::swapchain::swapchain(
 	if (transfer_dst)
 		usage_flags |= XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
 
+	VkImageCreateFlags additional_create_flags = 0;
+	if (foveation_offset)
+		additional_create_flags |= VK_IMAGE_CREATE_FRAGMENT_DENSITY_MAP_OFFSET_BIT_QCOM;
+	if (foveation_subsampled)
+		additional_create_flags |= VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT;
+
 	XrVulkanSwapchainCreateInfoMETA vulkan_create_info{
 	        .type = XR_TYPE_VULKAN_SWAPCHAIN_CREATE_INFO_META,
-	        .additionalCreateFlags = VK_IMAGE_CREATE_FRAGMENT_DENSITY_MAP_OFFSET_BIT_QCOM,
+	        .additionalCreateFlags = additional_create_flags,
 	        .additionalUsageFlags = 0,
 	};
 
+	const bool use_meta_create_info =
+	        additional_create_flags != 0 and
+	        inst.has_extension(XR_META_VULKAN_SWAPCHAIN_CREATE_INFO_EXTENSION_NAME);
 	XrSwapchainCreateInfoFoveationFB foveation_create_info{
 	        .type = XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB,
-	        .next = &vulkan_create_info,
+	        .next = use_meta_create_info ? &vulkan_create_info : nullptr,
 	        .flags = XR_SWAPCHAIN_CREATE_FOVEATION_FRAGMENT_DENSITY_MAP_BIT_FB,
 	};
 
@@ -99,7 +110,17 @@ xr::swapchain::swapchain(
 		for (auto & image: images)
 			images_.push_back(image.image);
 
-		spdlog::debug("XR_FB_foveation: enumerated {} color images and {} FDM images", images.size(), foveation_images.size());
+		foveation_images_.reserve(foveation_images.size());
+		for (const auto & fdm: foveation_images)
+		{
+			if (fdm.image != VK_NULL_HANDLE)
+				foveation_images_.push_back(fdm.image);
+		}
+
+		spdlog::info("XR_FB_foveation: enumerated {} color images and {} FDM images{}",
+		             images.size(),
+		             foveation_images_.size(),
+		             foveation_images.empty() ? "" : fmt::format(" ({}x{})", foveation_images[0].width, foveation_images[0].height));
 		for (size_t i = 0; i < foveation_images.size(); ++i)
 		{
 			const auto & fdm = foveation_images[i];

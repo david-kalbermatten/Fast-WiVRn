@@ -390,6 +390,7 @@ void center::create_dummy_swapchain()
 	        1,
 	        view_count,
 	        true,
+	        true,
 	        true);
 
 	if (not update_meta_swapchain(dummy_swapchain))

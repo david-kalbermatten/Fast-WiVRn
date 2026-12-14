@@ -133,6 +133,7 @@ private:
 
 	bool eye_gaze_supported = false;
 	bool foveation_center_supported = false;
+	bool fragment_density_map_supported = false;
 	bool foveation_vulkan_supported = false;
 
 	bool openxr_post_processing_supported = false;
@@ -422,6 +423,11 @@ public:
 	static bool get_foveation_center_supported()
 	{
 		return instance().foveation_center_supported;
+	}
+
+	static bool get_fragment_density_map_supported()
+	{
+		return instance().fragment_density_map_supported;
 	}
 
 	static bool get_foveation_vulkan_supported()

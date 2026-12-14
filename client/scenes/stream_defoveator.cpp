@@ -197,20 +197,37 @@ stream_defoveator::stream_defoveator(
         vk::raii::PhysicalDevice & physical_device,
         std::vector<vk::Image> output_images_,
         vk::Extent2D output_extent,
-        vk::Format format) :
+        vk::Format format,
+        std::vector<vk::Image> foveation_images) :
         device(device),
         physical_device(physical_device),
         output_images(std::move(output_images_)),
         output_extent(output_extent)
 {
+	const bool use_fdm = not foveation_images.empty() and foveation_images.size() == output_images.size();
+
 	// Create renderpass
-	vk::AttachmentDescription attachment{
+	std::vector<vk::AttachmentDescription> attachments;
+	attachments.push_back(vk::AttachmentDescription{
 	        .format = format,
 	        .samples = vk::SampleCountFlagBits::e1,
 	        .loadOp = vk::AttachmentLoadOp::eDontCare,
 	        .storeOp = vk::AttachmentStoreOp::eStore,
 	        .finalLayout = vk::ImageLayout::eColorAttachmentOptimal,
-	};
+	});
+	if (use_fdm)
+	{
+		attachments.push_back(vk::AttachmentDescription{
+		        .format = vk::Format::eR8G8Unorm,
+		        .samples = vk::SampleCountFlagBits::e1,
+		        .loadOp = vk::AttachmentLoadOp::eLoad,
+		        .storeOp = vk::AttachmentStoreOp::eDontCare,
+		        .stencilLoadOp = vk::AttachmentLoadOp::eDontCare,
+		        .stencilStoreOp = vk::AttachmentStoreOp::eDontCare,
+		        .initialLayout = vk::ImageLayout::eFragmentDensityMapOptimalEXT,
+		        .finalLayout = vk::ImageLayout::eFragmentDensityMapOptimalEXT,
+		});
+	}
 
 	vk::AttachmentReference color_ref{
 	        .attachment = 0,
@@ -222,14 +239,22 @@ stream_defoveator::stream_defoveator(
 	        .pColorAttachments = &color_ref,
 	};
 
-	vk::StructureChain renderpass_info{
+	vk::StructureChain<vk::RenderPassCreateInfo, vk::RenderPassFragmentDensityMapCreateInfoEXT> renderpass_info{
 	        vk::RenderPassCreateInfo{
-	                .attachmentCount = 1,
-	                .pAttachments = &attachment,
+	                .attachmentCount = uint32_t(attachments.size()),
+	                .pAttachments = attachments.data(),
 	                .subpassCount = 1,
 	                .pSubpasses = &subpass,
 	        },
+	        vk::RenderPassFragmentDensityMapCreateInfoEXT{
+	                .fragmentDensityMapAttachment = {
+	                        .attachment = 1,
+	                        .layout = vk::ImageLayout::eFragmentDensityMapOptimalEXT,
+	                },
+	        },
 	};
+	if (not use_fdm)
+		renderpass_info.unlink<vk::RenderPassFragmentDensityMapCreateInfoEXT>();
 
 	renderpass = vk::raii::RenderPass(device, renderpass_info.get());
 
@@ -246,13 +271,15 @@ stream_defoveator::stream_defoveator(
 
 	// Create image views and framebuffers
 	output_image_views.reserve(output_images.size() * view_count);
+	if (use_fdm)
+		foveation_image_views.reserve(foveation_images.size() * view_count);
 	framebuffers.reserve(output_images.size() * view_count);
-	for (vk::Image image: output_images)
+	for (size_t i = 0; i < output_images.size(); ++i)
 	{
 		for (uint32_t view = 0; view < view_count; ++view)
 		{
 			vk::ImageViewCreateInfo iv_info{
-			        .image = image,
+			        .image = output_images[i],
 			        .viewType = vk::ImageViewType::e2DArray,
 			        .format = format,
 			        .components = {
@@ -278,9 +305,36 @@ stream_defoveator::stream_defoveator(
 			        .height = output_extent.height,
 			        .layers = 1,
 			};
-			fb_create_info.setAttachments(*output_image_views.back());
-
-			framebuffers.emplace_back(device, fb_create_info);
+			if (use_fdm)
+			{
+				vk::ImageViewCreateInfo fdm_iv_info{
+				        .image = foveation_images[i],
+				        .viewType = vk::ImageViewType::e2DArray,
+				        .format = vk::Format::eR8G8Unorm,
+				        .components = {
+				                .r = vk::ComponentSwizzle::eIdentity,
+				                .g = vk::ComponentSwizzle::eIdentity,
+				                .b = vk::ComponentSwizzle::eIdentity,
+				                .a = vk::ComponentSwizzle::eIdentity,
+				        },
+				        .subresourceRange = {
+				                .aspectMask = vk::ImageAspectFlagBits::eColor,
+				                .baseMipLevel = 0,
+				                .levelCount = 1,
+				                .baseArrayLayer = view,
+				                .layerCount = 1,
+				        },
+				};
+				foveation_image_views.emplace_back(device, fdm_iv_info);
+				std::array<vk::ImageView, 2> fb_attachments{*output_image_views.back(), *foveation_image_views.back()};
+				fb_create_info.setAttachments(fb_attachments);
+				framebuffers.emplace_back(device, fb_create_info);
+			}
+			else
+			{
+				fb_create_info.setAttachments(*output_image_views.back());
+				framebuffers.emplace_back(device, fb_create_info);
+			}
 		}
 	}
 }

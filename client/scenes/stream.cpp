@@ -623,6 +623,11 @@ scenes::stream::~stream()
 
 	if (network_thread.joinable())
 		network_thread.join();
+
+	device.waitIdle();
+	defoveator.reset();
+	swapchain = {};
+	static_foveation_profile.reset();
 }
 
 void scenes::stream::push_blit_handle(shard_accumulator * decoder, std::shared_ptr<shard_accumulator::blit_handle> handle)
@@ -1420,60 +1425,218 @@ void scenes::stream::setup(const to_headset::video_stream_description & descript
 		defoveator->reset_pipelines();
 }
 
-void scenes::stream::setup_reprojection_swapchain(uint32_t swapchain_width, uint32_t swapchain_height, bool foveation)
+XrFoveationLevelFB scenes::stream::desired_static_foveation_level(uint32_t swapchain_w, uint32_t swapchain_h, bool cropped) const
+{
+	if (cropped or static_foveation_failed)
+		return XR_FOVEATION_LEVEL_NONE_FB;
+	if (foveation_center.supports_meta() or application::get_eye_gaze_supported())
+		return XR_FOVEATION_LEVEL_NONE_FB;
+	if (not video_stream_description or swapchain_w == 0 or swapchain_h == 0)
+		return XR_FOVEATION_LEVEL_NONE_FB;
+	if (application::get_config().get_foveation_mode() == foveation_mode::off)
+		return XR_FOVEATION_LEVEL_NONE_FB;
+	if (not application::get_fragment_density_map_supported() or
+	    not instance.has_extension(XR_FB_FOVEATION_EXTENSION_NAME) or
+	    not instance.has_extension(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) or
+	    not instance.has_extension(XR_FB_FOVEATION_VULKAN_EXTENSION_NAME) or
+	    not instance.has_extension(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) or
+	    not instance.has_extension(XR_META_VULKAN_SWAPCHAIN_CREATE_INFO_EXTENSION_NAME))
+		return XR_FOVEATION_LEVEL_NONE_FB;
+
+	const uint32_t stream_eye_w = sbs_mode ? (video_stream_description->width / 2) : video_stream_description->width;
+	const uint32_t stream_eye_h = video_stream_description->height;
+	if (stream_eye_w == 0 or stream_eye_h == 0)
+		return XR_FOVEATION_LEVEL_NONE_FB;
+
+	// Pick a conservative hardware foveation level so the FDM peripheral tile density stays
+	// at or finer than the decoded video stream (no center loss, no extra edge blur).
+	const double ratio = std::min(double(stream_eye_w) / double(swapchain_w),
+	                              double(stream_eye_h) / double(swapchain_h));
+	if (ratio > 0.80)
+		return XR_FOVEATION_LEVEL_NONE_FB;
+	if (ratio >= 0.60)
+		return XR_FOVEATION_LEVEL_LOW_FB;
+	return XR_FOVEATION_LEVEL_MEDIUM_FB;
+}
+
+void scenes::stream::setup_reprojection_swapchain(uint32_t swapchain_width, uint32_t swapchain_height, bool meta_foveation, XrFoveationLevelFB static_foveation_level)
 {
 	assert(swapchain_width);
 	assert(swapchain_height);
 	device.waitIdle();
+	defoveator.reset();
+	swapchain = {};
+	static_foveation_profile.reset();
+	active_static_foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
+
 	spdlog::info("swapchain setup, refresh rate {}", video_stream_description->refresh_rate);
 	session.set_refresh_rate(video_stream_description->refresh_rate);
 
 	auto views = system.view_configuration_views(viewconfig);
 
-	swapchain = xr::swapchain(
-	        instance,
-	        session,
-	        device,
-	        swapchain_format,
-	        swapchain_width,
-	        swapchain_height,
-	        1,
-	        views.size(),
-	        foveation);
-	spdlog::info(
-	        "Created stream swapchain: {}x{}{}",
-	        swapchain.width(),
-	        swapchain.height(),
-	        foveation ? " with eye-tracked foveation" : "");
+	if (meta_foveation)
+	{
+		swapchain = xr::swapchain(
+		        instance,
+		        session,
+		        device,
+		        swapchain_format,
+		        swapchain_width,
+		        swapchain_height,
+		        1,
+		        views.size(),
+		        true,
+		        false,
+		        true);
+		spdlog::info(
+		        "Created stream swapchain: {}x{} with eye-tracked foveation",
+		        swapchain.width(),
+		        swapchain.height());
+		vk::Extent2D extent = {(uint32_t)swapchain.width(), (uint32_t)swapchain.height()};
+		defoveator.emplace(
+		        device,
+		        physical_device,
+		        swapchain.images(),
+		        extent,
+		        swapchain.format());
+	}
+	else if (static_foveation_level != XR_FOVEATION_LEVEL_NONE_FB)
+	{
+		try
+		{
+			auto xrCreateFoveationProfileFB = instance.get_proc<PFN_xrCreateFoveationProfileFB>("xrCreateFoveationProfileFB");
+			auto xrDestroyFoveationProfileFB = instance.get_proc<PFN_xrDestroyFoveationProfileFB>("xrDestroyFoveationProfileFB");
+			auto xrUpdateSwapchainFB = instance.get_proc<PFN_xrUpdateSwapchainFB>("xrUpdateSwapchainFB");
+			if (not xrCreateFoveationProfileFB or not xrDestroyFoveationProfileFB or not xrUpdateSwapchainFB)
+				throw std::runtime_error("XR_FB_foveation entry points unavailable");
+
+			XrFoveationLevelProfileCreateInfoFB level_info{
+			        .type = XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB,
+			        .level = static_foveation_level,
+			        .verticalOffset = 0,
+			        .dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB,
+			};
+			XrFoveationProfileCreateInfoFB profile_info{
+			        .type = XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB,
+			        .next = &level_info,
+			};
+
+			XrFoveationProfileFB raw_profile = XR_NULL_HANDLE;
+			CHECK_XR(xrCreateFoveationProfileFB(session, &profile_info, &raw_profile), "xrCreateFoveationProfileFB");
+			static_foveation_profile.emplace(raw_profile, xrDestroyFoveationProfileFB);
+
+			swapchain = xr::swapchain(
+			        instance,
+			        session,
+			        device,
+			        swapchain_format,
+			        swapchain_width,
+			        swapchain_height,
+			        1,
+			        views.size(),
+			        true,
+			        false,
+			        false,
+			        true);
+
+			XrSwapchainStateFoveationFB swapchain_state{
+			        .type = XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB,
+			        .flags = 0,
+			        .profile = *static_foveation_profile,
+			};
+			CHECK_XR(xrUpdateSwapchainFB(
+			                 swapchain,
+			                 reinterpret_cast<const XrSwapchainStateBaseHeaderFB *>(&swapchain_state)),
+			         "xrUpdateSwapchainFB");
+
+			if (swapchain.foveation_images().size() != swapchain.images().size())
+				throw std::runtime_error("FDM image count mismatch");
+
+			vk::Extent2D extent = {(uint32_t)swapchain.width(), (uint32_t)swapchain.height()};
+			defoveator.emplace(
+			        device,
+			        physical_device,
+			        swapchain.images(),
+			        extent,
+			        swapchain.format(),
+			        swapchain.foveation_images());
+
+			active_static_foveation_level = static_foveation_level;
+			spdlog::info(
+			        "Created stream swapchain: {}x{} with subsampled static XR_FB_foveation (level {}, {} FDM images)",
+			        swapchain.width(),
+			        swapchain.height(),
+			        int(static_foveation_level),
+			        swapchain.foveation_images().size());
+		}
+		catch (const std::exception & e)
+		{
+			spdlog::warn("Static XR_FB_foveation failed ({}), falling back to non-foveated swapchain", e.what());
+			static_foveation_failed = true;
+			defoveator.reset();
+			swapchain = {};
+			static_foveation_profile.reset();
+			active_static_foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
+		}
+	}
+
+	if (not swapchain)
+	{
+		swapchain = xr::swapchain(
+		        instance,
+		        session,
+		        device,
+		        swapchain_format,
+		        swapchain_width,
+		        swapchain_height,
+		        1,
+		        views.size(),
+		        false);
+		spdlog::info(
+		        "Created stream swapchain: {}x{}",
+		        swapchain.width(),
+		        swapchain.height());
+		vk::Extent2D extent = {(uint32_t)swapchain.width(), (uint32_t)swapchain.height()};
+		defoveator.emplace(
+		        device,
+		        physical_device,
+		        swapchain.images(),
+		        extent,
+		        swapchain.format());
+	}
+
 	for (auto view: views)
 	{
 		if (swapchain.width() > view.maxImageRectWidth or swapchain.height() > view.maxImageRectHeight)
 			spdlog::warn("Swapchain size larger than maximum {}x{}", view.maxImageRectWidth, view.maxImageRectHeight);
 	}
-
-	spdlog::info("Initializing reprojector");
-	vk::Extent2D extent = {(uint32_t)swapchain.width(), (uint32_t)swapchain.height()};
-
-	defoveator.emplace(
-	        device,
-	        physical_device,
-	        swapchain.images(),
-	        extent,
-	        swapchain.format());
 }
 
 void scenes::stream::ensure_swapchain(bool cropped, uint32_t width, uint32_t height)
 {
-	if (!swapchain or swapchain.width() < width or swapchain.height() < height or foveation_center.needs_swapchain_recreation(cropped))
+	const bool use_meta = foveation_center.use_meta_swapchain(cropped);
+	const XrFoveationLevelFB desired_static =
+	        use_meta ? XR_FOVEATION_LEVEL_NONE_FB : desired_static_foveation_level(width, height, cropped);
+	const bool fdm_size_mismatch =
+	        desired_static != XR_FOVEATION_LEVEL_NONE_FB and
+	        swapchain and
+	        (std::abs(swapchain.width() - int32_t(width)) > 16 or std::abs(swapchain.height() - int32_t(height)) > 16);
+
+	if (!swapchain or
+	    swapchain.width() < int32_t(width) or
+	    swapchain.height() < int32_t(height) or
+	    desired_static != active_static_foveation_level or
+	    fdm_size_mismatch or
+	    foveation_center.needs_swapchain_recreation(cropped))
 	{
 		try
 		{
-			setup_reprojection_swapchain(width, height, foveation_center.use_meta_swapchain(cropped));
+			setup_reprojection_swapchain(width, height, use_meta, desired_static);
 			foveation_center.on_swapchain_recreated(cropped);
 		}
 		catch (std::exception & e)
 		{
-			spdlog::warn("failed to create swapchain");
+			spdlog::warn("failed to create swapchain: {}", e.what());
 		}
 	}
 	else
