@@ -556,56 +556,88 @@ bool slider_int(const char * id, int * v, int v_min, int v_max, const char * for
 	ImGuiContext & g = *GImGui;
 	const ImGuiStyle & style = g.Style;
 	const theme & t = current();
-	const ImGuiID gid = window->GetID(id);
 
-	ImVec2 size = ImGui::CalcItemSize(size_arg, ImGui::CalcItemWidth(), ImGui::GetFrameHeight() * metrics::control_height);
+	const float side = ImGui::GetFrameHeight() * metrics::control_height;
+	const float gap = style.ItemSpacing.x;
+	ImVec2 total_size = ImGui::CalcItemSize(size_arg, ImGui::CalcItemWidth(), side);
 	if (default_value)
-		size.x -= reset_slot_width();
+		total_size.x -= reset_slot_width();
+	const float track_w = std::max(side, total_size.x - 2.0f * (side + gap));
+	const ImVec2 size{track_w, total_size.y};
+
+	ImGui::PushID(id);
+	ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+
+	bool stepped = false;
+	ImGui::BeginDisabled(*v <= v_min);
+	if (icon_button(ICON_FA_MINUS, {side, size.y}))
+	{
+		*v = ImClamp(*v - 1, v_min, v_max);
+		stepped = true;
+	}
+	ImGui::EndDisabled();
+
+	ImGui::SameLine(0, gap);
+
+	const ImGuiID gid = window->GetID("##track");
 	const ImVec2 pos = window->DC.CursorPos;
 	const ImRect bb(pos, pos + size);
 	ImGui::ItemSize(bb, style.FramePadding.y);
-	if (not ImGui::ItemAdd(bb, gid, &bb))
-		return false;
-
-	// activation, mirrors ImGui::SliderScalar
-	const bool hovered = ImGui::ItemHoverable(bb, gid, g.LastItemData.ItemFlags);
-	hover_haptic();
-	const bool clicked = hovered and ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, gid);
-	if (clicked or g.NavActivateId == gid)
+	bool changed = false;
+	if (ImGui::ItemAdd(bb, gid, &bb))
 	{
-		if (clicked)
-			ImGui::SetKeyOwner(ImGuiKey_MouseLeft, gid);
-		ImGui::SetActiveID(gid, window);
-		ImGui::SetFocusID(gid, window);
-		ImGui::FocusWindow(window);
-		g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+		// activation, mirrors ImGui::SliderScalar
+		const bool hovered = ImGui::ItemHoverable(bb, gid, g.LastItemData.ItemFlags);
+		hover_haptic();
+		const bool clicked = hovered and ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, gid);
+		if (clicked or g.NavActivateId == gid)
+		{
+			if (clicked)
+				ImGui::SetKeyOwner(ImGuiKey_MouseLeft, gid);
+			ImGui::SetActiveID(gid, window);
+			ImGui::SetFocusID(gid, window);
+			ImGui::FocusWindow(window);
+			g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+		}
+
+		ImRect grab;
+		changed = ImGui::SliderBehavior(bb, gid, ImGuiDataType_S32, v, &v_min, &v_max, format, ImGuiSliderFlags_None, &grab);
+		if (changed)
+			ImGui::MarkItemEdited(gid);
+
+		const float fraction = v_max > v_min ? float(*v - v_min) / float(v_max - v_min) : 0;
+		const float fill_x = bb.Min.x + (bb.Max.x - bb.Min.x) * fraction;
+
+		ImDrawList * draw = window->DrawList;
+		draw->AddRectFilled(bb.Min, bb.Max, t.col(t.control), t.rounding);
+		if (fraction > 0)
+		{
+			// round the right corners too once the fill reaches the box edge
+			const ImDrawFlags fill_flags = fill_x >= bb.Max.x - t.rounding ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersLeft;
+			draw->AddRectFilled(bb.Min, {fill_x, bb.Max.y}, t.col(t.accent_active), t.rounding, fill_flags);
+		}
+		// bright grab at the fill edge
+		const float grab_w = metrics::slider_grab_width;
+		const float gx = ImClamp(fill_x, bb.Min.x + grab_w * 0.5f, bb.Max.x - grab_w * 0.5f);
+		draw->AddRectFilled({gx - grab_w * 0.5f, bb.Min.y}, {gx + grab_w * 0.5f, bb.Max.y}, t.col(t.accent), t.rounding);
+
+		char buf[64];
+		std::snprintf(buf, sizeof(buf), format, *v);
+		const ImVec2 ts = ImGui::CalcTextSize(buf);
+		draw->AddText({bb.Min.x + (size.x - ts.x) * 0.5f, bb.Min.y + (size.y - ts.y) * 0.5f}, t.col(t.text), buf);
 	}
 
-	ImRect grab;
-	const bool changed = ImGui::SliderBehavior(bb, gid, ImGuiDataType_S32, v, &v_min, &v_max, format, ImGuiSliderFlags_None, &grab);
-	if (changed)
-		ImGui::MarkItemEdited(gid);
-
-	const float fraction = v_max > v_min ? float(*v - v_min) / float(v_max - v_min) : 0;
-	const float fill_x = bb.Min.x + (bb.Max.x - bb.Min.x) * fraction;
-
-	ImDrawList * draw = window->DrawList;
-	draw->AddRectFilled(bb.Min, bb.Max, t.col(t.control), t.rounding);
-	if (fraction > 0)
+	ImGui::SameLine(0, gap);
+	ImGui::BeginDisabled(*v >= v_max);
+	if (icon_button(ICON_FA_PLUS, {side, size.y}))
 	{
-		// round the right corners too once the fill reaches the box edge
-		const ImDrawFlags fill_flags = fill_x >= bb.Max.x - t.rounding ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersLeft;
-		draw->AddRectFilled(bb.Min, {fill_x, bb.Max.y}, t.col(t.accent_active), t.rounding, fill_flags);
+		*v = ImClamp(*v + 1, v_min, v_max);
+		stepped = true;
 	}
-	// bright grab at the fill edge
-	const float grab_w = metrics::slider_grab_width;
-	const float gx = ImClamp(fill_x, bb.Min.x + grab_w * 0.5f, bb.Max.x - grab_w * 0.5f);
-	draw->AddRectFilled({gx - grab_w * 0.5f, bb.Min.y}, {gx + grab_w * 0.5f, bb.Max.y}, t.col(t.accent), t.rounding);
+	ImGui::EndDisabled();
 
-	char buf[64];
-	std::snprintf(buf, sizeof(buf), format, *v);
-	const ImVec2 ts = ImGui::CalcTextSize(buf);
-	draw->AddText({bb.Min.x + (size.x - ts.x) * 0.5f, bb.Min.y + (size.y - ts.y) * 0.5f}, t.col(t.text), buf);
+	ImGui::PopItemFlag();
+	ImGui::PopID();
 
 	bool reset = false;
 	if (default_value and reset_slot(id, *v != *default_value))
@@ -614,7 +646,7 @@ bool slider_int(const char * id, int * v, int v_min, int v_max, const char * for
 		reset = true;
 	}
 
-	return changed or reset;
+	return changed or stepped or reset;
 }
 
 bool segmented(const char * id, const std::vector<std::string> & options, int * selected, const ImVec2 & size_arg, const int * default_value)
