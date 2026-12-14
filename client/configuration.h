@@ -56,6 +56,14 @@ enum class posture
 	seated,
 };
 
+enum class foveation_mode : uint8_t
+{
+	off,
+	mild,
+	aggressive,
+	manual,
+};
+
 class configuration
 {
 public:
@@ -73,6 +81,10 @@ public:
 	float preferred_refresh_rate = 0;
 	std::optional<float> minimum_refresh_rate;
 	float resolution_scale = 1.2;
+	std::optional<float> headset_resolution_scale;
+	bool lock_headset_resolution = false;
+	float manual_stream_scale = 0.83f;
+	float cas_sharpness = 0.0f;
 	std::optional<wivrn::video_codec> codec;
 	uint32_t bitrate_bps = 80'000'000;
 	uint8_t bit_depth = 10;
@@ -143,6 +155,7 @@ private:
 	mutable std::mutex mutex;
 	std::map<feature, bool> features;
 	std::optional<float> stream_scale;
+	std::optional<foveation_mode> foveation_setting;
 	float height_offset_standing = default_height_offset_standing;
 	float height_offset_seated = default_height_offset_seated;
 	posture default_posture = posture::standing;
@@ -159,6 +172,24 @@ public:
 	void set_stream_scale(float);
 	float get_stream_scale() const;
 	float get_default_stream_scale() const;
+
+	// Max 64-aligned per-eye video dimensions inside the 4096x2160 120 Hz SBS decode envelope.
+	static constexpr uint32_t max_linear_eye_width = 2048;
+	static constexpr uint32_t max_linear_eye_height = 2112;
+
+	void set_foveation_mode(foveation_mode);
+	foveation_mode get_foveation_mode() const;
+	foveation_mode get_default_foveation_mode() const;
+
+	float get_default_headset_scale(foveation_mode mode, uint32_t native_w = 0, uint32_t native_h = 0, float target_fps = 0.0f) const;
+	float get_headset_scale(uint32_t native_w = 0, uint32_t native_h = 0, float target_fps = 0.0f) const;
+	int max_linear_headset_pct(uint32_t native_w, uint32_t native_h) const;
+	int max_headset_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0) const;
+	int effective_headset_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0, float target_fps = 0.0f) const;
+	int max_manual_stream_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0, float target_fps = 0.0f) const;
+	int effective_manual_stream_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0, float target_fps = 0.0f) const;
+	std::pair<uint16_t, uint16_t> compute_headset_eye_extent(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0, float target_fps = 0.0f) const;
+	std::pair<uint16_t, uint16_t> compute_stream_eye_extent(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w = 0, uint32_t max_swapchain_h = 0, float target_fps = 0.0f) const;
 
 	float get_height_offset() const;
 	void set_height_offset(float);

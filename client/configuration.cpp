@@ -19,6 +19,7 @@
 
 #include "configuration.h"
 #include "application.h"
+#include "decoder/decoder.h"
 #include "utils/contains.h"
 #include "utils/json_string.h"
 #include "wivrn_packets.h"
@@ -316,6 +317,11 @@ const std::vector<config_field> & configuration::config_fields()
 {
 	static const std::vector<config_field> fields = {
 	        scalar("resolution_scale", &configuration::resolution_scale),
+	        scalar("headset_resolution_scale", &configuration::headset_resolution_scale),
+	        scalar("lock_headset_resolution", &configuration::lock_headset_resolution),
+	        scalar("manual_stream_scale", &configuration::manual_stream_scale),
+	        scalar("cas_sharpness", &configuration::cas_sharpness),
+	        scalar("foveation_mode", &configuration::foveation_setting),
 	        scalar("bitrate_bps", &configuration::bitrate_bps),
 	        scalar("enable_stream_gui", &configuration::enable_stream_gui),
 	        scalar("app_list_view", &configuration::app_list_view),
@@ -428,10 +434,201 @@ float configuration::get_stream_scale() const
 
 float configuration::get_default_stream_scale() const
 {
-	// Fast WiVRn disables foveated warping by default, so stream_scale is a uniform
-	// resolution multiplier. Default to 1.0 (full native resolution, Virtual Desktop style);
-	// the server clamps SBS output to the 4096x2160 120 Hz hardware decode envelope.
 	return 1.0f;
+}
+
+void configuration::set_foveation_mode(foveation_mode mode)
+{
+	if (foveation_setting != mode)
+	{
+		foveation_setting = mode;
+		// Snap headset resolution to the smart default for the newly chosen mode
+		// (83% in Off for fast 120 Hz decode; 100% native in foveated modes).
+		headset_resolution_scale.reset();
+	}
+}
+
+foveation_mode configuration::get_foveation_mode() const
+{
+	auto mode = foveation_setting.value_or(get_default_foveation_mode());
+	if (mode == foveation_mode::manual and not extended_config)
+		return foveation_mode::mild;
+	return mode;
+}
+
+foveation_mode configuration::get_default_foveation_mode() const
+{
+	return check_feature(feature::eye_gaze) ? foveation_mode::aggressive : foveation_mode::off;
+}
+
+namespace
+{
+uint32_t snap64(uint32_t v)
+{
+	return std::max<uint32_t>(64, ((v + 31) / 64) * 64);
+}
+
+std::pair<uint16_t, uint16_t> fit_eye_box(uint32_t w, uint32_t h, uint32_t max_w, uint32_t max_h)
+{
+	if (w > max_w or h > max_h)
+	{
+		const double s = std::min(double(max_w) / w, double(max_h) / h);
+		w = std::max<uint32_t>(1, uint32_t(std::floor(w * s)));
+		h = std::max<uint32_t>(1, uint32_t(std::floor(h * s)));
+	}
+	return {uint16_t(w), uint16_t(h)};
+}
+
+wivrn::video_codec resolve_active_codec(const configuration & cfg)
+{
+	if (cfg.codec)
+		return *cfg.codec;
+	for (const auto & cap: wivrn::decoder::supported_codecs())
+		if (cap.codec != wivrn::video_codec::raw)
+			return cap.codec;
+	return wivrn::video_codec::h265;
+}
+
+double resolve_stream_fps(const configuration & cfg, float target_fps)
+{
+	if (target_fps > 0.0f)
+		return double(target_fps);
+	if (cfg.preferred_refresh_rate > 0.0f)
+		return double(cfg.preferred_refresh_rate) / double(std::max(1u, cfg.fps_divider));
+	return 90.0;
+}
+
+// Compute the per-eye linear scale factor that keeps a 2-eye SBS stream within
+// `budget_fraction` of the headset's measured hardware decoder throughput at `fps`.
+double decode_budget_scale(const configuration & cfg, uint32_t native_w, uint32_t native_h, double budget_fraction, float target_fps)
+{
+	if (native_w == 0 or native_h == 0)
+		return 1.0;
+	const double d_meas = wivrn::decoder::max_decode_pixels_per_sec(resolve_active_codec(cfg));
+	const double fps = std::max(30.0, resolve_stream_fps(cfg, target_fps));
+	const double sbs_px_budget = (d_meas / fps) * budget_fraction;
+	return std::sqrt(sbs_px_budget / (2.0 * double(native_w) * double(native_h)));
+}
+} // namespace
+
+float configuration::get_default_headset_scale(foveation_mode mode, uint32_t native_w, uint32_t native_h, float target_fps) const
+{
+	if (mode != foveation_mode::off)
+		return 1.0f;
+	if (native_w == 0 or native_h == 0)
+		return 0.83f;
+	// Linear (non-foveated) frames stay well under single-frame decode budget at ~63% of measured throughput.
+	const double budget_s = decode_budget_scale(*this, native_w, native_h, 0.63, target_fps);
+	const double max_lin_s = max_linear_headset_pct(native_w, native_h) * 0.01;
+	return float(std::clamp(std::min(1.0, budget_s), 0.50, max_lin_s));
+}
+
+float configuration::get_headset_scale(uint32_t native_w, uint32_t native_h, float target_fps) const
+{
+	return headset_resolution_scale.value_or(get_default_headset_scale(get_foveation_mode(), native_w, native_h, target_fps));
+}
+
+int configuration::max_linear_headset_pct(uint32_t native_w, uint32_t native_h) const
+{
+	const int max_cap = extended_config ? 150 : 130;
+	if (native_w == 0 or native_h == 0)
+		return 100;
+	const double s = std::min(double(max_linear_eye_width) / native_w, double(max_linear_eye_height) / native_h);
+	return std::clamp(int(std::lround(s * 100.0)), 50, max_cap);
+}
+
+int configuration::max_headset_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h) const
+{
+	const int render_pct = std::max(50, int(std::lround(resolution_scale * 100.0f)));
+	int mode_cap = get_foveation_mode() == foveation_mode::off
+	                       ? max_linear_headset_pct(native_w, native_h)
+	                       : (extended_config ? 150 : 130);
+	// Respect the runtime's advertised maxImageRect unless Extended configuration is enabled
+	// (some runtimes like Pico advertise 2560x2560 while still accepting larger swapchains).
+	if (not extended_config and max_swapchain_w > 0 and max_swapchain_h > 0 and native_w > 0 and native_h > 0)
+	{
+		const double hw_max = std::min(double(max_swapchain_w) / native_w, double(max_swapchain_h) / native_h);
+		const int hw_max_pct = std::max(50, int(std::floor(hw_max * 100.0)));
+		mode_cap = std::min(mode_cap, hw_max_pct);
+	}
+	return std::clamp(std::min(render_pct, mode_cap), 50, mode_cap);
+}
+
+int configuration::effective_headset_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
+{
+	const int max_pct = max_headset_pct(native_w, native_h, max_swapchain_w, max_swapchain_h);
+	const int raw_pct = (extended_config and lock_headset_resolution)
+	                            ? int(std::lround(resolution_scale * 100.0f))
+	                            : int(std::lround(get_headset_scale(native_w, native_h, target_fps) * 100.0f));
+	return std::clamp(raw_pct, 50, max_pct);
+}
+
+int configuration::max_manual_stream_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
+{
+	const int max_lin = max_linear_headset_pct(native_w, native_h);
+	const int headset_pct = effective_headset_pct(native_w, native_h, max_swapchain_w, max_swapchain_h, target_fps);
+	return std::clamp(std::min(headset_pct, max_lin), 30, max_lin);
+}
+
+int configuration::effective_manual_stream_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
+{
+	const int max_pct = max_manual_stream_pct(native_w, native_h, max_swapchain_w, max_swapchain_h, target_fps);
+	return std::clamp(int(std::lround(manual_stream_scale * 100.0f)), 30, max_pct);
+}
+
+std::pair<uint16_t, uint16_t> configuration::compute_headset_eye_extent(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
+{
+	const double scale = effective_headset_pct(native_w, native_h, max_swapchain_w, max_swapchain_h, target_fps) * 0.01;
+	uint32_t w = std::max<uint32_t>(1, uint32_t(std::lround(native_w * scale)));
+	uint32_t h = std::max<uint32_t>(1, uint32_t(std::lround(native_h * scale)));
+	if (not extended_config and max_swapchain_w > 0 and max_swapchain_h > 0)
+		std::tie(w, h) = fit_eye_box(w, h, max_swapchain_w, max_swapchain_h);
+	if (get_foveation_mode() == foveation_mode::off)
+	{
+		auto [fw, fh] = fit_eye_box(snap64(w), snap64(h), max_linear_eye_width, max_linear_eye_height);
+		return {uint16_t(fw & ~uint16_t(63)), uint16_t(fh & ~uint16_t(63))};
+	}
+	return {uint16_t(w), uint16_t(h)};
+}
+
+std::pair<uint16_t, uint16_t> configuration::compute_stream_eye_extent(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
+{
+	const uint32_t render_w = std::max<uint32_t>(1, uint32_t(std::lround(native_w * resolution_scale)));
+	const uint32_t render_h = std::max<uint32_t>(1, uint32_t(std::lround(native_h * resolution_scale)));
+	const auto [hw, hh] = compute_headset_eye_extent(native_w, native_h, max_swapchain_w, max_swapchain_h, target_fps);
+
+	uint32_t sw = hw;
+	uint32_t sh = hh;
+	switch (get_foveation_mode())
+	{
+		case foveation_mode::off:
+			break;
+		case foveation_mode::mild: {
+			// Two-constraint budget: stay within 46% of measured single-frame decode throughput
+			// (foveated streams have higher spatial entropy) AND <= 80% linear scale for bitrate efficiency.
+			const double mild_scale = std::min(0.80, decode_budget_scale(*this, native_w, native_h, 0.46, target_fps));
+			sw = std::min<uint32_t>(sw, std::max<uint32_t>(1, uint32_t(std::lround(native_w * mild_scale))));
+			sh = std::min<uint32_t>(sh, std::max<uint32_t>(1, uint32_t(std::lround(native_h * mild_scale))));
+			break;
+		}
+		case foveation_mode::aggressive: {
+			const double ratio_cap = check_feature(feature::eye_gaze) ? 0.40 : 0.60;
+			const double agg_scale = std::min(ratio_cap, decode_budget_scale(*this, native_w, native_h, 0.32, target_fps));
+			sw = std::min<uint32_t>(sw, std::max<uint32_t>(1, uint32_t(std::lround(native_w * agg_scale))));
+			sh = std::min<uint32_t>(sh, std::max<uint32_t>(1, uint32_t(std::lround(native_h * agg_scale))));
+			break;
+		}
+		case foveation_mode::manual: {
+			const double man_scale = effective_manual_stream_pct(native_w, native_h, max_swapchain_w, max_swapchain_h, target_fps) * 0.01;
+			sw = std::min<uint32_t>(sw, std::max<uint32_t>(1, uint32_t(std::lround(native_w * man_scale))));
+			sh = std::min<uint32_t>(sh, std::max<uint32_t>(1, uint32_t(std::lround(native_h * man_scale))));
+			break;
+		}
+	}
+	sw = std::min(snap64(sw), render_w);
+	sh = std::min(snap64(sh), render_h);
+	auto [fw, fh] = fit_eye_box(sw, sh, max_linear_eye_width, max_linear_eye_height);
+	return {uint16_t(std::max<uint32_t>(64, fw & ~uint16_t(63))), uint16_t(std::max<uint32_t>(64, fh & ~uint16_t(63)))};
 }
 
 float configuration::get_height_offset() const

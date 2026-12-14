@@ -50,13 +50,14 @@ struct ubo_data
 	uint32_t linear_mode;
 	uint32_t sbs_mode;
 	uint32_t eye_width;
+	float cas_sharpness;
 };
 
-static bool should_disable_foveation()
+static bool should_disable_foveation(bool client_disable_foveation)
 {
 	if (const char * env = std::getenv("WIVRN_DISABLE_FOVEATION"))
 		return std::string_view(env) != "0" && std::string_view(env) != "false";
-	return wivrn::configuration().disable_foveation;
+	return client_disable_foveation;
 }
 
 vk::raii::Sampler make_sampler(wivrn::vk_bundle & vk)
@@ -369,10 +370,11 @@ void foveation::compute_params()
 	}
 }
 
-foveation::foveation(wivrn::vk_bundle & bundle, vk::Extent3D foveated_size, bool sbs_mode) :
+foveation::foveation(wivrn::vk_bundle & bundle, vk::Extent3D foveated_size, bool sbs_mode, bool disable_foveation, float cas_sharpness) :
         foveated_size(foveated_size),
-        disable_foveation(should_disable_foveation()),
+        disable_foveation(should_disable_foveation(disable_foveation)),
         sbs_mode(sbs_mode),
+        cas_sharpness(std::clamp(cas_sharpness, 0.0f, 1.0f)),
         gpu_buffer(
                 bundle.device,
                 {
@@ -403,6 +405,12 @@ void foveation::update_foveation(const from_headset::foveation & packet)
 {
 	std::lock_guard lock(mutex);
 	foveation_angles = packet.angles;
+}
+
+void foveation::set_cas_sharpness(float sharpness)
+{
+	std::lock_guard lock(mutex);
+	cas_sharpness = std::clamp(sharpness, 0.0f, 1.0f);
 }
 
 static void fill_ubo(
@@ -462,7 +470,8 @@ void foveation::update_ubo(
 	    last.foveation_angles[0].x == foveation_angles[0].x and
 	    last.foveation_angles[0].y == foveation_angles[0].y and
 	    last.foveation_angles[1].x == foveation_angles[1].x and
-	    last.foveation_angles[1].y == foveation_angles[1].y)
+	    last.foveation_angles[1].y == foveation_angles[1].y and
+	    last.cas_sharpness == cas_sharpness)
 		return;
 
 	last = {
@@ -470,6 +479,7 @@ void foveation::update_ubo(
 	        .src = {src_rect[0], src_rect[1]},
 	        .fovs = {src_fov[0], src_fov[1]},
 	        .foveation_angles = foveation_angles,
+	        .cas_sharpness = cas_sharpness,
 	};
 
 	compute_params();
@@ -478,6 +488,7 @@ void foveation::update_ubo(
 	ubo.linear_mode = disable_foveation ? 1u : 0u;
 	ubo.sbs_mode = sbs_mode ? 1u : 0u;
 	ubo.eye_width = foveated_size.width;
+	ubo.cas_sharpness = cas_sharpness;
 	for (size_t view = 0; view < 2; ++view)
 	{
 		bool flip = false;

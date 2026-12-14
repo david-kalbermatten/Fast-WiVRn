@@ -64,7 +64,6 @@ struct configuration
 	// Fork-optimal defaults (measured MTP p95 15.53 ms profile): foveation off
 	// (5-tap CAS runs PC-side in foveation.comp), SBS single-stream encode,
 	// raw 500 Hz tracking on. Config file / env overrides still win for deviations.
-	bool disable_foveation = true;
 	bool single_stream_sbs = true;
 	bool pacer_bypass = false;
 	float pacer_fixed_ms = 8.5f;

@@ -271,20 +271,145 @@ void settings_video(const settings_context & ctx)
 		view = application::get_hmd_traits().override_view(view);
 		const auto width = view.recommendedImageRectWidth;
 		const auto height = view.recommendedImageRectHeight;
+		const auto max_swap_w = view.maxImageRectWidth;
+		const auto max_swap_h = view.maxImageRectHeight;
 
 		list.push_back({
 		        .id = "##resolution",
 		        .label = _("Render resolution"),
-		        .description = fmt::format(_cF("render resolution", "Pixels rendered per eye ({}x{}). Lower to gain performance."), int(width * config.resolution_scale), int(height * config.resolution_scale)),
+		        .description = fmt::format(
+		                "PC render resolution per eye ({}x{}, based on {}x{} display). Higher values improve anti-aliasing and sharpness.",
+		                int(std::lround(width * config.resolution_scale)),
+		                int(std::lround(height * config.resolution_scale)),
+		                width,
+		                height),
 		        .ui = ui_kind::slider,
 		        .get_int = [&config] { return int(std::lround(config.resolution_scale * 100)); },
-		        .set_int = [&config](int v) { config.resolution_scale = v / 100.0; config.save(); },
+		        .set_int = [&config](int v) { config.resolution_scale = v / 100.0f; config.save(); },
 		        .v_min = 50,
 		        .v_max = config.extended_config ? 350 : 150,
 		        .fmt = "%d%%",
 		        .default_int = int(std::lround(default_config.resolution_scale * 100)),
 		        .enabled = [&ctx] { return not ctx.in_game; },
 		        .disabled_tooltip = disconnect_tip,
+		});
+
+		const auto fov_mode = config.get_foveation_mode();
+		const float max_rate = rates.empty() ? 90.0f : *std::max_element(rates.begin(), rates.end());
+		const float target_fps = (config.preferred_refresh_rate > 0.0f ? config.preferred_refresh_rate : max_rate) / float(std::max(1u, config.fps_divider));
+		const auto [headset_w, headset_h] = config.compute_headset_eye_extent(width, height, max_swap_w, max_swap_h, target_fps);
+		const auto [stream_w, stream_h] = config.compute_stream_eye_extent(width, height, max_swap_w, max_swap_h, target_fps);
+		const int max_headset = config.max_headset_pct(width, height, max_swap_w, max_swap_h);
+
+		auto foveation_desc = [&]() -> std::string {
+			switch (fov_mode)
+			{
+				case foveation_mode::off:
+					return fmt::format("Uniform stream with zero warp ({}x{} per eye, {}x{} SBS). Caps headset resolution to the hardware video decode limit.", stream_w, stream_h, stream_w * 2, stream_h);
+				case foveation_mode::mild:
+					return fmt::format("Balanced foveation ({}x{} per eye, {}x{} SBS) auto-sized to decoder headroom while unlocking 100%+ headset output.", stream_w, stream_h, stream_w * 2, stream_h);
+				case foveation_mode::aggressive:
+					return fmt::format("Stronger foveation ({}x{} per eye, {}x{} SBS) for lowest decode latency and highest bitrate efficiency.", stream_w, stream_h, stream_w * 2, stream_h);
+				case foveation_mode::manual:
+					return fmt::format("Custom foveated stream resolution ({}x{} per eye, {}x{} SBS). Adjust the video stream slider below.", stream_w, stream_h, stream_w * 2, stream_h);
+			}
+			return {};
+		};
+
+		const int max_fov_opt = config.extended_config ? 3 : 2;
+		list.push_back({
+		        .id = "##foveation_mode",
+		        .label = "Foveation",
+		        .description = foveation_desc(),
+		        .ui = ui_kind::combo,
+		        .get_int = [&config] { return int(config.get_foveation_mode()); },
+		        .set_int = [&config, max_fov_opt](int v) {
+			        config.set_foveation_mode(static_cast<foveation_mode>(std::clamp(v, 0, max_fov_opt)));
+			        config.save(); },
+		        .options = [&config] {
+			        std::vector<std::string> opts{"Off", "Balanced", "Performance"};
+			        if (config.extended_config)
+				        opts.push_back("Custom");
+			        return opts; },
+		        .title = "Foveation",
+		        .default_int = int(default_config.get_foveation_mode()),
+		        .enabled = [&ctx] { return not ctx.in_game; },
+		        .disabled_tooltip = disconnect_tip,
+		});
+
+		if (config.extended_config and fov_mode == foveation_mode::manual)
+		{
+			const int max_stream = config.max_manual_stream_pct(width, height, max_swap_w, max_swap_h, target_fps);
+			list.push_back({
+			        .id = "##manual_stream_res",
+			        .label = "Video stream resolution",
+			        .description = fmt::format(
+			                "Encoded video transport per eye ({}x{}, {}x{} SBS). Lower values increase foveation strength, improve bitrate efficiency, and reduce decode latency.",
+			                stream_w,
+			                stream_h,
+			                stream_w * 2,
+			                stream_h),
+			        .ui = ui_kind::slider,
+			        .get_int = [&config, width, height, max_swap_w, max_swap_h, target_fps] { return config.effective_manual_stream_pct(width, height, max_swap_w, max_swap_h, target_fps); },
+			        .set_int = [&config](int v) {
+				        config.manual_stream_scale = v / 100.0f;
+				        config.save(); },
+			        .v_min = 30,
+			        .v_max = max_stream,
+			        .fmt = "%d%%",
+			        .default_int = std::min(int(std::lround(default_config.manual_stream_scale * 100)), max_stream),
+			        .enabled = [&ctx] { return not ctx.in_game; },
+			        .disabled_tooltip = disconnect_tip,
+			});
+		}
+
+		if (config.extended_config)
+		{
+			list.push_back({
+			        .id = "##lock_headset_res",
+			        .label = "Lock headset resolution to render",
+			        .description = "Keep headset output resolution matched to PC render resolution (clamped to the maximum allowed by the selected foveation mode).",
+			        .ui = ui_kind::toggle,
+			        .get_bool = [&config] { return config.lock_headset_resolution; },
+			        .set_bool = [&config](bool v) { config.lock_headset_resolution = v; config.save(); },
+			        .default_bool = default_config.lock_headset_resolution,
+			        .enabled = [&ctx] { return not ctx.in_game; },
+			        .disabled_tooltip = disconnect_tip,
+			});
+		}
+
+		const std::string headset_desc = fov_mode == foveation_mode::off
+		                                         ? fmt::format(
+		                                                   "Headset output per eye ({}x{}, 1:1 with video stream). Note: high headset resolutions can negatively impact rendering and decoding time on the headset.",
+		                                                   headset_w,
+		                                                   headset_h)
+		                                         : fmt::format(
+		                                                   "Headset output per eye ({}x{}, video stream {}x{}). Note: high headset resolutions (>100%) can negatively impact rendering and decoding time on the headset.",
+		                                                   headset_w,
+		                                                   headset_h,
+		                                                   stream_w,
+		                                                   stream_h);
+
+		const int default_headset_pct = std::min(
+		        int(std::lround(config.get_default_headset_scale(fov_mode, width, height, target_fps) * 100.0f)),
+		        max_headset);
+
+		const bool headset_locked = config.extended_config and config.lock_headset_resolution;
+		list.push_back({
+		        .id = "##headset_resolution",
+		        .label = "Headset resolution",
+		        .description = headset_desc,
+		        .ui = ui_kind::slider,
+		        .get_int = [&config, width, height, max_swap_w, max_swap_h, target_fps] { return config.effective_headset_pct(width, height, max_swap_w, max_swap_h, target_fps); },
+		        .set_int = [&config](int v) {
+			        config.headset_resolution_scale = v / 100.0f;
+			        config.save(); },
+		        .v_min = 50,
+		        .v_max = max_headset,
+		        .fmt = "%d%%",
+		        .default_int = default_headset_pct,
+		        .enabled = [&ctx, headset_locked] { return not ctx.in_game and not headset_locked; },
+		        .disabled_tooltip = ctx.in_game ? disconnect_tip : "Locked to render resolution. Turn off the lock toggle above to adjust independently.",
 		});
 	}
 
@@ -313,32 +438,6 @@ void settings_streaming(const settings_context & ctx)
 	auto & default_config = ctx.default_config;
 	const std::string disconnect_tip = ctx.in_game ? _C("tooltip for disabled settings", "Disconnect to change this setting.") : std::string{};
 	std::vector<setting> list;
-
-	{
-		auto view = ctx.system.stereo_view();
-		view = application::get_hmd_traits().override_view(view);
-		const auto scale = config.get_stream_scale();
-		const auto stream_w = int(std::lround(view.recommendedImageRectWidth * scale));
-		const auto stream_h = int(std::lround(view.recommendedImageRectHeight * scale));
-
-		list.push_back({
-		        .id = "##foveation",
-		        .label = "Stream resolution",
-		        .description = fmt::format("Encoded video resolution per eye ({}x{}, clamped to hardware decode limits). Lower to reduce decode latency or bandwidth; controls foveation when enabled on the server.", stream_w, stream_h),
-		        .ui = ui_kind::slider,
-		        .get_int = [&config] { return int(std::lround(config.get_stream_scale() * 100)); },
-		        .set_int = [&config](int v) {
-			        v = std::clamp(v, 20, 100);
-			        config.set_stream_scale(v * 0.01f);
-			        config.save(); },
-		        .v_min = 20,
-		        .v_max = 100,
-		        .fmt = "%d%%",
-		        .default_int = int(std::lround(default_config.get_stream_scale() * 100)),
-		        .enabled = [&ctx] { return not ctx.in_game; },
-		        .disabled_tooltip = disconnect_tip,
-		});
-	}
 
 	list.push_back({
 	        .id = "##low_latency_display",
@@ -422,8 +521,8 @@ void settings_streaming(const settings_context & ctx)
 	        .default_int = int(default_config.bitrate_bps / mb),
 	});
 
-	// in-stream: steer where foveation focuses quality
-	if (ctx.in_game)
+	// in-stream: steer where foveation focuses quality (only when foveation is active)
+	if (ctx.in_game and config.get_foveation_mode() != foveation_mode::off)
 	{
 		list.push_back({
 		        .id = "##fov_override",
@@ -472,6 +571,23 @@ void settings_post_processing(const settings_context & ctx)
 	auto & default_config = ctx.default_config;
 	std::vector<setting> list;
 
+	list.push_back({
+	        .id = "##cas_sharpness",
+	        .label = "PC sharpening (CAS)",
+	        .description = "Contrast Adaptive Sharpening on the PC GPU before encoding (0% = off, zero headset GPU cost). Higher values boost edge clarity but may emphasize compression artifacts.",
+	        .ui = ui_kind::slider,
+	        .get_int = [&config] { return int(std::lround(config.cas_sharpness * 100.0f)); },
+	        .set_int = [&ctx, &config](int v) {
+		        config.cas_sharpness = std::clamp(v, 0, 100) * 0.01f;
+		        config.save();
+		        if (ctx.on_streaming_changed)
+			        ctx.on_streaming_changed(); },
+	        .v_min = 0,
+	        .v_max = 100,
+	        .fmt = "%d%%",
+	        .default_int = int(std::lround(default_config.cas_sharpness * 100.0f)),
+	});
+
 	if (application::get_openxr_post_processing_supported())
 	{
 		auto flag_name = [](XrCompositionLayerSettingsFlagsFB f) -> std::string {
@@ -513,7 +629,7 @@ void settings_post_processing(const settings_context & ctx)
 		flag_combo("##sharpening", _("Sharpening"), _("Improve clarity of high contrast edges and counteract blur. Useful when the input resolution is low compared to the headset display."), {0, XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB, XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB}, &configuration::openxr_post_processing_settings::sharpening);
 	}
 
-	ui::page_header(_S("Post-processing"), _cS("page header subtitle", "OpenXR layer supersampling and sharpening."));
+	ui::page_header(_S("Post-processing"), "PC-side sharpening and OpenXR layer post-processing.");
 	render_settings(ctx, "##post_processing", list);
 }
 

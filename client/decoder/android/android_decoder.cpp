@@ -18,6 +18,7 @@
  */
 
 #include "android_decoder.h"
+#include "android/jnipp.h"
 #include "application.h"
 #include "scenes/stream.h"
 #include "utils/named_thread.h"
@@ -592,6 +593,212 @@ void decoder::supported_codecs(std::vector<wivrn::video_codec> & result)
 
 		spdlog::info("video codec {}: {}supported", magic_enum::enum_name(codec), supported ? "" : "NOT ");
 	}
+}
+
+double decoder::max_decode_pixels_per_sec(wivrn::video_codec codec)
+{
+	constexpr double default_throughput = 1.2e9;
+	constexpr double min_throughput = 0.8e9;
+	constexpr double max_throughput = 2.5e9;
+
+	if (codec == wivrn::video_codec::raw)
+		return max_throughput;
+
+	const char * target_mime = mime(codec);
+	double best_achievable = 0.0;
+	double best_supported = 0.0;
+
+	try
+	{
+		JNIEnv & env = jni::jni_thread::env();
+		auto clear_exc = [&]() {
+			if (env.ExceptionCheck())
+				env.ExceptionClear();
+		};
+
+		jclass list_cls = env.FindClass("android/media/MediaCodecList");
+		jclass info_cls = env.FindClass("android/media/MediaCodecInfo");
+		jclass caps_cls = env.FindClass("android/media/MediaCodecInfo$CodecCapabilities");
+		jclass vcaps_cls = env.FindClass("android/media/MediaCodecInfo$VideoCapabilities");
+		jclass range_cls = env.FindClass("android/util/Range");
+		jclass num_cls = env.FindClass("java/lang/Number");
+		if (not list_cls or not info_cls or not caps_cls or not vcaps_cls or not range_cls or not num_cls)
+		{
+			clear_exc();
+			return default_throughput;
+		}
+
+		jmethodID list_ctor = env.GetMethodID(list_cls, "<init>", "(I)V");
+		jmethodID get_infos = env.GetMethodID(list_cls, "getCodecInfos", "()[Landroid/media/MediaCodecInfo;");
+		jmethodID is_encoder = env.GetMethodID(info_cls, "isEncoder", "()Z");
+		jmethodID get_name = env.GetMethodID(info_cls, "getName", "()Ljava/lang/String;");
+		jmethodID get_types = env.GetMethodID(info_cls, "getSupportedTypes", "()[Ljava/lang/String;");
+		jmethodID get_caps = env.GetMethodID(info_cls, "getCapabilitiesForType", "(Ljava/lang/String;)Landroid/media/MediaCodecInfo$CodecCapabilities;");
+		jmethodID get_vcaps = env.GetMethodID(caps_cls, "getVideoCapabilities", "()Landroid/media/MediaCodecInfo$VideoCapabilities;");
+		jmethodID get_achievable = env.GetMethodID(vcaps_cls, "getAchievableFrameRatesFor", "(II)Landroid/util/Range;");
+		jmethodID get_supported_fps = env.GetMethodID(vcaps_cls, "getSupportedFrameRatesFor", "(II)Landroid/util/Range;");
+		jmethodID range_lower = env.GetMethodID(range_cls, "getLower", "()Ljava/lang/Comparable;");
+		jmethodID range_upper = env.GetMethodID(range_cls, "getUpper", "()Ljava/lang/Comparable;");
+		jmethodID double_val = env.GetMethodID(num_cls, "doubleValue", "()D");
+		clear_exc();
+
+		auto read_range_bound = [&](jobject range, jmethodID bound_method) -> double {
+			if (not range or not bound_method)
+				return 0.0;
+			jobject bound = env.CallObjectMethod(range, bound_method);
+			if (env.ExceptionCheck() or not bound)
+			{
+				clear_exc();
+				return 0.0;
+			}
+			double val = env.CallDoubleMethod(bound, double_val);
+			clear_exc();
+			env.DeleteLocalRef(bound);
+			return val;
+		};
+
+		// REGULAR_CODECS = 0
+		jobject codec_list = env.NewObject(list_cls, list_ctor, 0);
+		auto infos = static_cast<jobjectArray>(env.CallObjectMethod(codec_list, get_infos));
+		if (infos and not env.ExceptionCheck())
+		{
+			const jsize n = env.GetArrayLength(infos);
+			for (jsize i = 0; i < n; ++i)
+			{
+				jobject info = env.GetObjectArrayElement(infos, i);
+				if (not info)
+					continue;
+				if (env.CallBooleanMethod(info, is_encoder))
+				{
+					env.DeleteLocalRef(info);
+					continue;
+				}
+				auto jname = static_cast<jstring>(env.CallObjectMethod(info, get_name));
+				std::string name;
+				if (jname)
+				{
+					const char * s = env.GetStringUTFChars(jname, nullptr);
+					if (s)
+					{
+						name = s;
+						env.ReleaseStringUTFChars(jname, s);
+					}
+					env.DeleteLocalRef(jname);
+				}
+				// Skip software decoders and secure-only playback decoders
+				if (name.starts_with("OMX.google") or name.starts_with("c2.android") or name.ends_with(".secure"))
+				{
+					env.DeleteLocalRef(info);
+					continue;
+				}
+
+				bool matches_mime = false;
+				auto types = static_cast<jobjectArray>(env.CallObjectMethod(info, get_types));
+				if (types)
+				{
+					const jsize nt = env.GetArrayLength(types);
+					for (jsize t = 0; t < nt; ++t)
+					{
+						auto jtype = static_cast<jstring>(env.GetObjectArrayElement(types, t));
+						if (jtype)
+						{
+							const char * s = env.GetStringUTFChars(jtype, nullptr);
+							if (s and std::string_view(s) == target_mime)
+								matches_mime = true;
+							if (s)
+								env.ReleaseStringUTFChars(jtype, s);
+							env.DeleteLocalRef(jtype);
+						}
+					}
+					env.DeleteLocalRef(types);
+				}
+
+				if (matches_mime)
+				{
+					jstring jmime = env.NewStringUTF(target_mime);
+					jobject caps = env.CallObjectMethod(info, get_caps, jmime);
+					env.DeleteLocalRef(jmime);
+					clear_exc();
+					if (caps)
+					{
+						jobject vcaps = env.CallObjectMethod(caps, get_vcaps);
+						clear_exc();
+						if (vcaps)
+						{
+							if (get_achievable)
+							{
+								for (auto [pw, ph]: std::array<std::pair<int, int>, 2>{{{3840, 2160}, {1920, 1080}}})
+								{
+									jobject rng = env.CallObjectMethod(vcaps, get_achievable, pw, ph);
+									clear_exc();
+									if (rng)
+									{
+										const double fps = read_range_bound(rng, range_lower);
+										env.DeleteLocalRef(rng);
+										if (fps > 0.0)
+										{
+											best_achievable = std::max(best_achievable, double(pw) * double(ph) * fps);
+											break;
+										}
+									}
+								}
+							}
+							if (get_supported_fps)
+							{
+								for (auto [pw, ph]: std::array<std::pair<int, int>, 2>{{{4096, 2160}, {3840, 2160}}})
+								{
+									jobject rng = env.CallObjectMethod(vcaps, get_supported_fps, pw, ph);
+									clear_exc();
+									if (rng)
+									{
+										const double fps = read_range_bound(rng, range_upper);
+										env.DeleteLocalRef(rng);
+										if (fps > 0.0)
+										{
+											// Spec max frame rate is typically ~25% higher than single-frame CTS achievable
+											best_supported = std::max(best_supported, double(pw) * double(ph) * fps * 0.75);
+											break;
+										}
+									}
+								}
+							}
+							env.DeleteLocalRef(vcaps);
+						}
+						env.DeleteLocalRef(caps);
+					}
+				}
+				env.DeleteLocalRef(info);
+			}
+			env.DeleteLocalRef(infos);
+		}
+		if (codec_list)
+			env.DeleteLocalRef(codec_list);
+		env.DeleteLocalRef(list_cls);
+		env.DeleteLocalRef(info_cls);
+		env.DeleteLocalRef(caps_cls);
+		env.DeleteLocalRef(vcaps_cls);
+		env.DeleteLocalRef(range_cls);
+		env.DeleteLocalRef(num_cls);
+		clear_exc();
+	}
+	catch (...)
+	{
+	}
+
+	const char * source = "default";
+	double res = default_throughput;
+	if (best_achievable > 0.0)
+	{
+		res = std::clamp(best_achievable, min_throughput, max_throughput);
+		source = "MediaCodec achievable";
+	}
+	else if (best_supported > 0.0)
+	{
+		res = std::clamp(best_supported, min_throughput, max_throughput);
+		source = "MediaCodec supported";
+	}
+	spdlog::info("video codec {} decode throughput: {:.2f} Gpx/s ({})", magic_enum::enum_name(codec), res / 1e9, source);
+	return res;
 }
 
 } // namespace wivrn::android

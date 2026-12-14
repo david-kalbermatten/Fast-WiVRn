@@ -205,15 +205,6 @@ Kirigami.ScrollablePage {
                     toolTipText: i18n("Feed freshly captured headset poses and IMU samples directly into prediction instead of the buffered tracking pipeline.\nReduces tracking-to-photon latency, notably for 500 Hz controllers.")
                 }
             }
-            RowLayout {
-                Controls.CheckBox {
-                    id: disable_foveation
-                    text: i18n("Disable foveated encoding")
-                }
-                Kirigami.ContextualHelpButton {
-                    toolTipText: i18n("Stream the full-resolution image without foveated encoding.\nRemoves headset-side foveation GPU work; pairs well with PC-side sharpening.")
-                }
-            }
 
             Controls.CheckBox {
                 id: adb_custom
@@ -380,7 +371,6 @@ Kirigami.ScrollablePage {
         Settings.hidForwarding = hid_forwarding.checked;
         Settings.singleStreamSbs = single_stream_sbs.checked;
         Settings.rawTracking = raw_tracking.checked;
-        Settings.disableFoveation = disable_foveation.checked;
 
         DashboardSettings.auto_connect_usb = auto_connect_usb.checked;
     }
@@ -395,7 +385,6 @@ Kirigami.ScrollablePage {
         hid_forwarding.checked = Settings.hidForwarding;
         single_stream_sbs.checked = Settings.singleStreamSbs;
         raw_tracking.checked = Settings.rawTracking;
-        disable_foveation.checked = Settings.disableFoveation;
 
         auto_connect_usb.checked = DashboardSettings.auto_connect_usb;
 

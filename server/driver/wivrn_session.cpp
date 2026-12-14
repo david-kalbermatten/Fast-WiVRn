@@ -521,6 +521,8 @@ void wivrn_session::operator()(const from_headset::settings_changed & settings)
 	if (settings.bitrate_bps != 0 and settings.bitrate_bps != prev.bitrate_bps)
 		compositor.set_bitrate(settings.bitrate_bps);
 
+	compositor.set_cas_sharpness(settings.cas_sharpness);
+
 	const float prev_fps = prev.preferred_refresh_rate != 0 ? prev.preferred_refresh_rate / prev.fps_divider : 0.0f;
 	const float new_fps = settings.preferred_refresh_rate != 0 ? settings.preferred_refresh_rate / settings.fps_divider : 0.0f;
 	if (new_fps != 0 and new_fps != prev_fps)

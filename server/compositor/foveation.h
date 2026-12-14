@@ -41,6 +41,7 @@ class foveation
 	const vk::Extent3D foveated_size; // per eye
 	const bool disable_foveation;
 	const bool sbs_mode;
+	float cas_sharpness = 0.0f;
 	std::array<XrVector2f, 2> foveation_angles = {};
 	std::array<to_headset::foveation_parameter, 2> params;
 
@@ -60,6 +61,7 @@ class foveation
 		xrt_rect src[2] = {};
 		xrt_fov fovs[2] = {};
 		std::array<XrVector2f, 2> foveation_angles = {};
+		float cas_sharpness = -1.0f;
 	};
 	P last;
 
@@ -73,9 +75,10 @@ class foveation
 	        std::array<xrt_fov, 2> src_fov);
 
 public:
-	foveation(wivrn::vk_bundle &, vk::Extent3D foveated_size, bool sbs_mode = false);
+	foveation(wivrn::vk_bundle &, vk::Extent3D foveated_size, bool sbs_mode = false, bool disable_foveation = true, float cas_sharpness = 0.0f);
 
 	void update_foveation(const from_headset::foveation &);
+	void set_cas_sharpness(float sharpness);
 
 	std::array<to_headset::foveation_parameter, 2> foveate(
 	        vk::raii::Device &,

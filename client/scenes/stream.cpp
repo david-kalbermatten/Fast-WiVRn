@@ -255,20 +255,18 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 
 		uint32_t native_w = 0;
 		uint32_t native_h = 0;
+		uint32_t max_swap_w = 0;
+		uint32_t max_swap_h = 0;
 		{
 			auto view = self->system.stereo_view();
 			view = application::get_hmd_traits().override_view(view);
 			native_w = view.recommendedImageRectWidth;
 			native_h = view.recommendedImageRectHeight;
+			max_swap_w = view.maxImageRectWidth;
+			max_swap_h = view.maxImageRectHeight;
 
 			info.render_eye_width = native_w * config.resolution_scale;
 			info.render_eye_height = native_h * config.resolution_scale;
-		}
-
-		{
-			auto scale = config.get_stream_scale();
-			info.stream_eye_width = std::min<uint16_t>(info.render_eye_width, uint16_t(native_w * scale));
-			info.stream_eye_height = std::min<uint16_t>(info.render_eye_height, uint16_t(native_h * scale));
 		}
 
 		if (self->instance.has_extension(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME))
@@ -286,9 +284,19 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 			info.settings.preferred_refresh_rate = guessed_fps;
 		}
 
+		{
+			const float max_rate = *std::max_element(info.available_refresh_rates.begin(), info.available_refresh_rates.end());
+			const float target_fps = (info.settings.preferred_refresh_rate > 0.0f ? info.settings.preferred_refresh_rate : max_rate) / float(std::max(1u, config.fps_divider));
+			auto [sw, sh] = config.compute_stream_eye_extent(native_w, native_h, max_swap_w, max_swap_h, target_fps);
+			info.stream_eye_width = sw;
+			info.stream_eye_height = sh;
+			info.foveation_enabled = config.get_foveation_mode() != foveation_mode::off;
+		}
+
 		info.settings.bitrate_bps = config.bitrate_bps;
 		info.settings.mirror_gamepad = config.forward_gamepad;
 		info.settings.enabled_body_parts = config.body_part_mask;
+		info.settings.cas_sharpness = config.cas_sharpness;
 
 		info.battery_status = self->instance.has_extension(XR_EXT_INTERACTION_PROFILE_BATTERY_STATE_DISPLAY_EXTENSION_NAME);
 		info.hand_tracking = config.check_feature(feature::hand_tracking);
@@ -928,8 +936,19 @@ void scenes::stream::render(const XrFrameState & frame_state)
 	std::array<wivrn::to_headset::foveation_parameter, view_count> foveation;
 	std::array<XrExtent2Di, view_count> extents{};
 	const auto native_view = application::get_hmd_traits().override_view(system.stereo_view());
-	const int32_t cap_w = int32_t(native_view.recommendedImageRectWidth);
-	const int32_t cap_h = int32_t(native_view.recommendedImageRectHeight);
+	const auto & stream_cfg = application::get_config();
+	const bool foveated_output = stream_cfg.get_foveation_mode() != foveation_mode::off;
+	const auto & avail_rates = session.get_refresh_rates();
+	const float max_avail_rate = avail_rates.empty() ? 90.0f : *std::max_element(avail_rates.begin(), avail_rates.end());
+	const float target_fps = (stream_cfg.preferred_refresh_rate > 0.0f ? stream_cfg.preferred_refresh_rate : max_avail_rate) / float(std::max(1u, stream_cfg.fps_divider));
+	const auto [headset_w, headset_h] = stream_cfg.compute_headset_eye_extent(
+	        native_view.recommendedImageRectWidth,
+	        native_view.recommendedImageRectHeight,
+	        native_view.maxImageRectWidth,
+	        native_view.maxImageRectHeight,
+	        target_fps);
+	const int32_t cap_w = int32_t(headset_w);
+	const int32_t cap_h = int32_t(headset_h);
 	int32_t max_width = 0;
 	int32_t max_height = 0;
 	for (size_t i = 0; i < view_count; ++i)
@@ -942,7 +961,7 @@ void scenes::stream::render(const XrFrameState & frame_state)
 		valid_fov[i] = true;
 		foveation[i] = blit_handle->view_info.foveation[i];
 		extents[i] = stream_defoveator::defoveated_size(foveation[i]);
-		if (extents[i].width > cap_w || extents[i].height > cap_h)
+		if (foveated_output and (extents[i].width > cap_w || extents[i].height > cap_h))
 		{
 			double s = std::min(double(cap_w) / extents[i].width, double(cap_h) / extents[i].height);
 			extents[i].width = std::max<int32_t>(1, int32_t(std::lround(extents[i].width * s)));

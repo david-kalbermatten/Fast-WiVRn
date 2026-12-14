@@ -139,6 +139,7 @@ public:
 	}
 
 	static void supported_codecs(std::vector<wivrn::video_codec> &);
+	static double max_decode_pixels_per_sec(wivrn::video_codec);
 };
 
 } // namespace wivrn::android

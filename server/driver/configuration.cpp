@@ -212,9 +212,6 @@ configuration::configuration()
 		if (auto it = json.find("tcp-only"); it != json.end())
 			tcp_only = *it;
 
-		if (auto it = json.find("disable-foveation"); it != json.end())
-			disable_foveation = *it;
-
 		if (auto it = json.find("single-stream-sbs"); it != json.end())
 			single_stream_sbs = *it;
 

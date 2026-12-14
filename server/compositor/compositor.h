@@ -188,6 +188,7 @@ public:
 	void set_framerate(float hz);
 
 	void set_bitrate(uint32_t);
+	void set_cas_sharpness(float);
 	void update_foveation(const from_headset::foveation &);
 
 	void resume();

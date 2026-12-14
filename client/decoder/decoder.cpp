@@ -18,6 +18,9 @@
 
 #include "decoder.h"
 
+#include <array>
+#include <mutex>
+
 #ifdef __ANDROID__
 #include "decoder/android/android_decoder.h"
 #elif WIVRN_USE_V4L2
@@ -119,5 +122,23 @@ bool wivrn::decoder::supports_10bit(wivrn::video_codec codec)
 #else
 	// ffmpeg
 	return codec == wivrn::video_codec::h265 or codec == wivrn::video_codec::av1;
+#endif
+}
+
+double wivrn::decoder::max_decode_pixels_per_sec(wivrn::video_codec codec)
+{
+#ifdef __ANDROID__
+	static std::mutex mutex;
+	static std::array<double, 4> cache{};
+	const auto idx = size_t(codec);
+	if (idx >= cache.size())
+		return 1.2e9;
+	std::lock_guard lock(mutex);
+	if (cache[idx] <= 0.0)
+		cache[idx] = wivrn::android::decoder::max_decode_pixels_per_sec(codec);
+	return cache[idx];
+#else
+	(void)codec;
+	return 2.5e9;
 #endif
 }

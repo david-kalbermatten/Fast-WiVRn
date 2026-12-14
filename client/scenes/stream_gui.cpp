@@ -394,6 +394,7 @@ static void send_settings_changed_packet(xr::session & session, wivrn_session * 
 	                .bitrate_bps = config.bitrate_bps,
 	                .mirror_gamepad = config.forward_gamepad,
 	                .enabled_body_parts = config.body_part_mask,
+	                .cas_sharpness = config.cas_sharpness,
 	        });
 }
 

@@ -712,7 +712,9 @@ compositor::compositor(wivrn_session & session) :
                               .height = settings[0].height,
                               .depth = 1,
                       },
-                  settings[0].codec != video_codec::raw and settings[1].codec == video_codec::raw)
+                  settings[0].codec != video_codec::raw and settings[1].codec == video_codec::raw,
+                  not session.get_info().foveation_enabled,
+                  session.get_settings()->cas_sharpness)
 {
 	comp_base * c_base = this;
 	// Ensure we can safely cast pointers
@@ -824,6 +826,11 @@ void compositor::set_bitrate(uint32_t bitrate)
 	for (auto & encoder: encoders)
 		if (encoder)
 			encoder->set_bitrate(bitrate);
+}
+
+void compositor::set_cas_sharpness(float sharpness)
+{
+	foveation.set_cas_sharpness(sharpness);
 }
 
 void compositor::set_framerate(float hz)

@@ -330,6 +330,8 @@ struct settings_changed
 	bool mirror_gamepad = false;
 	// which virtual trackers should be enabled for body tracking
 	std::underlying_type_t<body_part_mask> enabled_body_parts;
+	// PC-side AMD FidelityFX CAS sharpening strength in [0, 1] (0 = off)
+	float cas_sharpness = 0.0f;
 };
 
 struct headset_info_packet
@@ -338,6 +340,7 @@ struct headset_info_packet
 	uint16_t render_eye_height;
 	uint16_t stream_eye_width;
 	uint16_t stream_eye_height;
+	bool foveation_enabled = false;
 	std::vector<float> available_refresh_rates;
 
 	// runtime configurable settings

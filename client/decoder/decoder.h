@@ -75,5 +75,6 @@ public:
 
 	static const std::vector<wivrn::video_codec_capability> & supported_codecs();
 	static bool supports_10bit(wivrn::video_codec codec);
+	static double max_decode_pixels_per_sec(wivrn::video_codec codec);
 };
 } // namespace wivrn

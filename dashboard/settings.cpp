@@ -618,22 +618,6 @@ void Settings::set_rawTracking(const bool & value)
 		rawTrackingChanged();
 }
 
-bool Settings::disableFoveation() const
-{
-	auto it = m_jsonSettings.find("disable-foveation");
-	if (it != m_jsonSettings.end() and it->is_boolean())
-		return *it;
-	return true;
-}
-
-void Settings::set_disableFoveation(const bool & value)
-{
-	auto old = disableFoveation();
-	m_jsonSettings["disable-foveation"] = value;
-	if (old != value)
-		disableFoveationChanged();
-}
-
 void Settings::restore_defaults()
 {
 	m_jsonSettings.erase("encoder");
