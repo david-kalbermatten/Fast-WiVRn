@@ -67,6 +67,26 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.5" date="2026-12-15">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.5</url>
+			<description>
+				<ul>
+					<li>Self-adapting 2-regime pacer: keeps zero-buffer ultra-low latency on clean links (USB-Ethernet / clean Wi-Fi 6E) while automatically engaging a 1-frame jitter buffer during sustained Wi-Fi spikes, plus a live Frame pacing selector (Auto / Low Latency / Smooth)</li>
+					<li>Multi-DE tray autostart (--minimized, right-click tray menu, minimize-to-tray on close, single-instance D-Bus window raising, XDG Background Portal in Flatpak and XDG autostart natively)</li>
+					<li>One-click zero-launch-args Steam OpenXR setup (environment.d + live systemd --user activation with no logout or reboot, Flatpak Steam override support, and automatic yield to SteamVR / Steam Link VR)</li>
+				</ul>
+			</description>
+		</release>
+		<release version="26.11-fast.4" date="2026-12-14">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.4</url>
+			<description>
+				<ul>
+					<li>Streamlined decoupled resolution and MediaCodecInfo decoder-budgeted foveation presets (Off / Balanced / Performance / Custom)</li>
+					<li>Conservative subsampled static XR_FB_foveation FDM (-29% ATWGPU) and bit-exact FP16 Horner sRGB-to-linear shader (99% to 36% GPU at 2160x2160, locked 120 FPS at 150% 3240x3240)</li>
+					<li>Live PC-side 5-tap CAS sharpening, pacer early_steal_cap hard-clamp, NVENC reconfig spam fix, and +/-1 slider step buttons</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.3" date="2026-12-13">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.3</url>
 			<description>

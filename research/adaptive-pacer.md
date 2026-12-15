@@ -1,6 +1,6 @@
 # Closed-Loop Adaptive Pacer
 
-**Commits:** [`a463458`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/a4634589af5c5033cffccb937d4cfaecf48a443e), [`3d62676`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/3d6267622d9b03ce2fcebca155dff11ef1655dff)
+**Commits:** [`a463458`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/a4634589af5c5033cffccb937d4cfaecf48a443e), [`3d62676`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/3d6267622d9b03ce2fcebca155dff11ef1655dff), [`a4d323a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/a4d323abdf0d1891afa15d4d0dccf9a6a2955777)
 
 ## Problem
 At `120 Hz` (`8.33 ms` period), head rotation and held-object motion showed subtle edge judder / double-imaging in *TWD: Saints & Sinners – Chapter 2* and Beat Saber. Server logs showed repeated headset frames (`hrep = 1..7` per window) even when median decode latency was well below one frame.
@@ -14,14 +14,21 @@ Root causes in `server/compositor/pacer.cpp`:
 
 ```mermaid
 flowchart LR
-    FB["Headset feedback (all decoded frames, incl. late/evicted)"] --> RB["240-frame ring buffer"]
+    FB["Headset feedback (all decoded frames, incl. late/evicted)"] --> RB["~2 s ring buffer (240 @ 120 Hz)"]
     RB --> Q["Target = P99.5 + 1.2 ms"]
-    RB --> C["early_steal_cap = clamp(P05 + T_frame - 1.5 ms)"]
+    RB --> J["Jitter = P99.5 - P05 + cap-pinned drops"]
+    J --> R0["Regime 0 (UL): cap = P05 + T_frame - 1.5 ms, newest frame"]
+    J --> R1["Regime 1 (BUF): cap = P05 + 2*T_frame - 1.5 ms, paced display"]
     Q --> EMA["EMA smoothing + instant late-drop bump"]
-    EMA --> CL["Hard clamp: safe <= early_steal_cap"]
-    C --> CL
+    EMA --> CL["Hard clamp: safe <= cap"]
+    R0 --> CL
+    R1 --> CL
     CL --> WAKE["Next frame wake target (app_pacer asymmetric EMA)"]
 ```
+
+## Two-Regime Wi-Fi Jitter Adaptation
+
+On clean links (USB-Ethernet or clean Wi-Fi 6E, `jitter ≈ 2–3 ms << T_frame - 1.5 ms`), the pacer stays in **Regime 0 (`UL`)** 100% of the time with zero added latency. On noisy Wi-Fi where `P99.5 - P05` exceeds single-frame slack (`> T_frame - 2.0 ms`) and `>= 2` late drops occur while `safe` is pinned near `cap0`, the server automatically engages **Regime 1 (`BUF`)**, signaling `view_info.paced_display = true` so the headset holds early-arriving frames on their target VSync while lifting `cap` by `+1 frame`. After 40 consecutive clean ticks (~10 s at 120 Hz) with `jitter < T_frame - 3.0 ms` and `0` late drops, it automatically drops back to Regime 0. Users can also force **Low Latency** or **Smooth** live in VR via **Streaming → Frame pacing** (`Auto` default).
 
 ## Result
 - Eliminated persistent `hrep` repeats during steady-state 120 Hz gameplay (`21/25` consecutive song windows at `hrep=0, hdrop=0, hearly=0` at `3072×1536` SBS).
