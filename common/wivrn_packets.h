@@ -234,6 +234,13 @@ struct video_codec_capability
 	bool operator==(const video_codec_capability &) const = default;
 };
 
+enum class pacing_mode : uint8_t
+{
+	automatic = 0,
+	low_latency = 1,
+	smooth = 2,
+};
+
 enum class stream_tab : uint8_t
 {
 	hidden,
@@ -332,6 +339,8 @@ struct settings_changed
 	std::underlying_type_t<body_part_mask> enabled_body_parts;
 	// PC-side AMD FidelityFX CAS sharpening strength in [0, 1] (0 = off)
 	float cas_sharpness = 0.0f;
+	// Frame pacing mode (automatic, low_latency, smooth)
+	pacing_mode pacing = pacing_mode::automatic;
 };
 
 struct headset_info_packet
@@ -877,6 +886,8 @@ public:
 		std::array<foveation_parameter, 2> foveation;
 		// True when the frame contains an alpha channel
 		bool alpha;
+		// True when server pacer is in jitter-buffered mode (Regime 1)
+		bool paced_display = false;
 	};
 	std::optional<view_info_t> view_info;
 

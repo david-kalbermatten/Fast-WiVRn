@@ -297,6 +297,7 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 		info.settings.mirror_gamepad = config.forward_gamepad;
 		info.settings.enabled_body_parts = config.body_part_mask;
 		info.settings.cas_sharpness = config.cas_sharpness;
+		info.settings.pacing = config.get_pacing_mode();
 
 		info.battery_status = self->instance.has_extension(XR_EXT_INTERACTION_PROFILE_BATTERY_STATE_DISPLAY_EXTENSION_NAME);
 		info.hand_tracking = config.check_feature(feature::hand_tracking);
@@ -679,7 +680,31 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 	if (decoders.empty())
 		return {};
 	std::unique_lock lock(frames_mutex);
-	const bool low_latency = application::get_config().low_latency_display;
+	const auto pacing = application::get_config().get_pacing_mode();
+
+	auto pick_frame = [pacing, display_time](const auto & frames) {
+		auto newest = std::ranges::max_element(frames,
+		                                       std::ranges::less{},
+		                                       [](const auto & frame) {
+			                                       return frame ? frame->feedback.frame_index : uint64_t(0);
+		                                       });
+		bool use_paced = false;
+		if (pacing == pacing_mode::smooth)
+			use_paced = true;
+		else if (pacing == pacing_mode::automatic and newest != std::ranges::end(frames) and *newest)
+			use_paced = (*newest)->view_info.paced_display;
+
+		if (not use_paced)
+			return newest;
+
+		return std::ranges::min_element(frames,
+		                                std::ranges::less{},
+		                                [display_time](const auto & frame) {
+			                                if (not frame)
+				                                return std::numeric_limits<XrTime>::max();
+			                                return std::abs(frame->view_info.display_time - display_time);
+		                                });
+	};
 
 	auto collect_common = [&](inplace_vector<shard_accumulator::blit_handle *, decoder_count> & out, bool & out_alpha) {
 		out.clear();
@@ -719,19 +744,7 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 	std::array<std::shared_ptr<shard_accumulator::blit_handle>, decoder_count> result;
 	if (not common_frames.empty())
 	{
-		auto picked = low_latency
-		                      ? std::ranges::max_element(common_frames,
-		                                                 std::ranges::less{},
-		                                                 [](auto frame) {
-			                                                 return frame ? frame->feedback.frame_index : uint64_t(0);
-		                                                 })
-		                      : std::ranges::min_element(common_frames,
-		                                                 std::ranges::less{},
-		                                                 [display_time](auto frame) {
-			                                                 if (not frame)
-				                                                 return std::numeric_limits<XrTime>::max();
-			                                                 return std::abs(frame->view_info.display_time - display_time);
-		                                                 });
+		auto picked = pick_frame(common_frames);
 
 		assert(*picked);
 		auto frame_index = (*picked)->feedback.frame_index;
@@ -765,19 +778,7 @@ std::array<std::shared_ptr<shard_accumulator::blit_handle>, 3> scenes::stream::c
 				continue;
 			if (alpha or i < view_count)
 			{
-				auto picked = low_latency
-				                      ? std::ranges::max_element(decoder.latest_frames,
-				                                                 std::ranges::less{},
-				                                                 [](const auto & frame) {
-					                                                 return frame ? frame->feedback.frame_index : uint64_t(0);
-				                                                 })
-				                      : std::ranges::min_element(decoder.latest_frames,
-				                                                 std::ranges::less{},
-				                                                 [display_time](const auto & frame) {
-					                                                 if (not frame)
-						                                                 return std::numeric_limits<XrTime>::max();
-					                                                 return std::abs(frame->view_info.display_time - display_time);
-				                                                 });
+				auto picked = pick_frame(decoder.latest_frames);
 				result[i] = *picked;
 			}
 		}

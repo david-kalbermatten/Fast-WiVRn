@@ -21,6 +21,7 @@
 
 #include "wivrn_packets.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -54,7 +55,16 @@ private:
 	int64_t mean_wake_up_to_present_ns = 1'000'000;
 	int64_t safe_present_to_decoded_ns = 0;
 	int64_t early_steal_cap_ns = 0;
+	int64_t base_early_steal_cap_ns = 0;
+	int64_t last_jitter_ns = 0;
 	int64_t mean_render_to_display_ns = 0;
+
+	pacing_mode mode = pacing_mode::automatic;
+	std::atomic<bool> jitter_buffered = false;
+	uint32_t tick_late_drops = 0;
+	uint32_t tick_cap_pin_drops = 0;
+	uint32_t bad_ticks = 0;
+	uint32_t clean_ticks = 0;
 
 	int64_t last_wake_up_ns = 0;
 
@@ -91,6 +101,11 @@ public:
 
 	uint64_t get_frame_duration() const;
 	void set_frame_duration(uint64_t frame_duration);
+	void set_pacing_mode(pacing_mode m);
+	bool is_jitter_buffered() const
+	{
+		return jitter_buffered.load(std::memory_order_relaxed);
+	}
 
 	void predict(
 	        int64_t & out_frame_id,

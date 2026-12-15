@@ -56,7 +56,7 @@ static float get_pacer_fixed_ms()
 	return configuration().pacer_fixed_ms;
 }
 
-static size_t get_pacer_window()
+static size_t get_pacer_window(uint64_t frame_duration_ns)
 {
 	if (const char * env = std::getenv("WIVRN_PACER_WINDOW"))
 	{
@@ -64,7 +64,11 @@ static size_t get_pacer_window()
 		if (v >= 30 && v <= 5000)
 			return size_t(v);
 	}
-	return 240; // ~2 second sliding window at 120 Hz for jitter-free closed-loop adaptation
+	// ~2 second sliding window across all refresh rates (240 @ 120 Hz, 180 @ 90 Hz, 144 @ 72 Hz)
+	if (frame_duration_ns == 0)
+		return 240;
+	const size_t n = size_t(std::llround(double(2 * U_TIME_1S_IN_NS) / double(frame_duration_ns)));
+	return std::clamp<size_t>(n, 90, 360);
 }
 
 pacer::pacer(uint64_t frame_duration) :
@@ -85,7 +89,7 @@ pacer::pacer(uint64_t frame_duration) :
         percentile(std::clamp(debug_get_float_option_pacer_percentile(), 50.0f, 99.5f)),
         max_safe_ms(std::clamp(debug_get_float_option_pacer_max_ms(), 4.0f, 50.0f)),
         wake_margin_ns(1'500'000),
-        frame_times(get_pacer_window()),
+        frame_times(get_pacer_window(frame_duration)),
         frame_times_compute(frame_times),
         worker([this](std::stop_token t) {
 	        set_thread_realtime_priority("pacer_worker", /*allow_rt=*/false);
@@ -117,22 +121,121 @@ pacer::pacer(uint64_t frame_duration) :
 
 		        const int64_t min_safe_ns = std::min<int64_t>(int64_t(8.5 * U_TIME_1MS_IN_NS), frame_duration_ns);
 		        const int64_t max_safe_ns = int64_t(max_safe_ms * U_TIME_1MS_IN_NS);
-		        int64_t cap_ns = max_safe_ns;
+		        const int64_t margin_ns = int64_t(client_margin_ms.val * U_TIME_1MS_IN_NS);
+		        int64_t cap0_ns = max_safe_ns;
+		        int64_t cap1_ns = max_safe_ns;
+		        int64_t p95 = p_high;
+		        int64_t jitter_ns = 0;
 		        if (samples.size() >= 30 and idx > 0)
 		        {
-			        // Refresh-rate- and network-adaptive ceiling: keep safe below
-			        // (P05 decode latency + 1 frame period - 1.5 ms guard) so fast frames
-			        // never finish before the previous headset VSync and get stolen early
-			        // by low_latency_display (which drops the prior frame and repeats this one).
-			        size_t idx_low = std::min(idx - 1, (samples.size() * 5) / 100);
-			        std::nth_element(samples.begin(), samples.begin() + idx_low, it);
+			        // Refresh-rate- and network-adaptive ceiling:
+			        // Regime 0 (ultra-low latency): keep safe below P05 + 1*T_frame - 1.5 ms so fast
+			        // frames never finish before the previous headset VSync and steal it early.
+			        // Regime 1 (jitter-buffered): client holds early frames on VSync, allowing safe
+			        // up to P05 + 2*T_frame - 1.5 ms to absorb high Wi-Fi jitter smoothly.
+			        // Use P95 (not 2-frame outlier P99.5) for sustained jitter measurement so normal
+			        // MediaCodec decode outliers on clean links do not false-trigger Regime 1.
+			        size_t idx_95 = std::min(idx, (samples.size() * 95) / 100);
+			        if (idx_95 < idx)
+			        {
+				        std::nth_element(samples.begin(), samples.begin() + idx_95, it);
+				        p95 = samples[idx_95];
+			        }
+			        size_t idx_low = idx_95 > 0 ? std::min(idx_95 - 1, (samples.size() * 5) / 100) : 0;
+			        if (idx_95 > 0)
+				        std::nth_element(samples.begin(), samples.begin() + idx_low, samples.begin() + idx_95);
 			        int64_t p_low = samples[idx_low];
+			        jitter_ns = std::max<int64_t>(0, p95 - p_low);
 			        constexpr int64_t early_guard_ns = 1'500'000;
-			        cap_ns = std::clamp(p_low + frame_duration_ns - early_guard_ns, min_safe_ns, max_safe_ns);
+			        cap0_ns = std::clamp(p_low + frame_duration_ns - early_guard_ns, min_safe_ns, max_safe_ns);
+			        cap1_ns = std::clamp(p_low + 2 * frame_duration_ns - early_guard_ns, min_safe_ns, max_safe_ns);
 		        }
+		        base_early_steal_cap_ns = cap0_ns;
+		        last_jitter_ns = jitter_ns;
+
+		        const uint32_t recent_late = tick_late_drops;
+		        const uint32_t recent_cap_drops = tick_cap_pin_drops;
+		        tick_late_drops = 0;
+		        tick_cap_pin_drops = 0;
+
+		        bool buffered = jitter_buffered.load(std::memory_order_relaxed);
+		        if (mode == pacing_mode::low_latency)
+		        {
+			        buffered = false;
+			        bad_ticks = 0;
+			        clean_ticks = 0;
+		        }
+		        else if (mode == pacing_mode::smooth)
+		        {
+			        buffered = true;
+			        bad_ticks = 0;
+			        clean_ticks = 0;
+		        }
+		        else if (samples.size() >= 30)
+		        {
+			        // Automatic 2-regime switching with strict hysteresis:
+			        // - Clean links (USB-Ethernet / clean 6E Wi-Fi) stay in Regime 0 100% of the time.
+			        // - Enter Regime 1 only on sustained (~1.5 s) cap-pinned drops where P95 exceeds
+			        //   single-frame slack (ignoring scene-load hiccups and 1-2 frame MediaCodec spikes).
+			        // - Exit Regime 1 once P95+margin fits cleanly inside cap0 with 0 late drops (~6 s).
+			        const int64_t enter_jitter_ns = std::max<int64_t>(0, frame_duration_ns - 1'500'000);
+			        const int64_t exit_jitter_ns = std::max<int64_t>(0, frame_duration_ns - 2'000'000);
+			        if (not buffered)
+			        {
+				        const bool tick_bad = recent_cap_drops >= 2 and
+				                              (p95 + margin_ns > cap0_ns or jitter_ns > enter_jitter_ns);
+				        if (tick_bad)
+				        {
+					        if (++bad_ticks >= 6)
+					        {
+						        buffered = true;
+						        bad_ticks = 0;
+						        clean_ticks = 0;
+						        U_LOG_I("pacer: sustained jitter detected (p95_jit=%.2fms, p95=%.2fms, cap0=%.2fms), engaging 1-frame jitter buffer",
+						                jitter_ns * 1e-6,
+						                p95 * 1e-6,
+						                cap0_ns * 1e-6);
+					        }
+				        }
+				        else if (bad_ticks > 0)
+				        {
+					        --bad_ticks;
+				        }
+			        }
+			        else
+			        {
+				        const bool fits_ul = (p95 + margin_ns <= cap0_ns) and
+				                             (jitter_ns < exit_jitter_ns) and
+				                             (recent_late == 0);
+				        if (fits_ul)
+				        {
+					        if (++clean_ticks >= 24)
+					        {
+						        buffered = false;
+						        bad_ticks = 0;
+						        clean_ticks = 0;
+						        U_LOG_I("pacer: link clean (p95_jit=%.2fms, p95=%.2fms, cap0=%.2fms), returning to ultra-low-latency mode",
+						                jitter_ns * 1e-6,
+						                p95 * 1e-6,
+						                cap0_ns * 1e-6);
+					        }
+				        }
+				        else if (recent_late > 0)
+				        {
+					        clean_ticks = 0;
+				        }
+				        else if (clean_ticks > 0)
+				        {
+					        clean_ticks = clean_ticks >= 2 ? clean_ticks - 2 : 0;
+				        }
+			        }
+		        }
+		        jitter_buffered.store(buffered, std::memory_order_relaxed);
+
+		        const int64_t cap_ns = buffered ? cap1_ns : cap0_ns;
 		        early_steal_cap_ns = cap_ns;
 
-		        int64_t computed = p_high + int64_t(client_margin_ms.val * U_TIME_1MS_IN_NS);
+		        int64_t computed = p_high + margin_ns;
 		        int64_t target = std::clamp(computed, min_safe_ns, cap_ns);
 		        // Asymmetric smoothing: rise fast on decode spikes to prevent VSync misses,
 		        // decay slowly so transient spikes don't immediately re-trigger headset repeats.
@@ -170,6 +273,24 @@ void pacer::set_frame_duration(uint64_t frame_duration_ns)
 {
 	std::lock_guard lock(mutex);
 	this->frame_duration_ns = frame_duration_ns;
+	const size_t new_window = get_pacer_window(frame_duration_ns);
+	if (new_window != frame_times.size())
+		frame_times.assign(new_window, frame_time{});
+}
+
+void pacer::set_pacing_mode(pacing_mode m)
+{
+	std::lock_guard lock(mutex);
+	if (mode == m)
+		return;
+	mode = m;
+	bad_ticks = 0;
+	clean_ticks = 0;
+	if (mode == pacing_mode::low_latency)
+		jitter_buffered.store(false, std::memory_order_relaxed);
+	else if (mode == pacing_mode::smooth)
+		jitter_buffered.store(true, std::memory_order_relaxed);
+	U_LOG_I("pacer: pacing mode set to %d", int(mode));
 }
 
 void pacer::predict(
@@ -246,6 +367,9 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 			// Immediately bump safe margin when a genuinely late decoded frame missed VSync.
 			if (not bypass_pacer and dec_latency_ns > safe_present_to_decoded_ns)
 			{
+				++tick_late_drops;
+				if (base_early_steal_cap_ns > 0 and safe_present_to_decoded_ns >= base_early_steal_cap_ns - 500'000)
+					++tick_cap_pin_drops;
 				const int64_t min_safe_ns = std::min<int64_t>(int64_t(8.5 * U_TIME_1MS_IN_NS), frame_duration_ns);
 				const int64_t max_safe_ns = early_steal_cap_ns > 0
 				                                    ? early_steal_cap_ns
@@ -283,7 +407,9 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 
 		if (++hmd_frames >= 120)
 		{
-			U_LOG_I("pacer: safe=%.2fms (cap=%.2fms) enc=%.2fms net=%.2fms vdec=%.2fms dec=%.2fms blit=%.2fms disp=%.2fms r2d=%.2fms hrep=%u hdrop=%u hearly=%u drop_max=%.2fms",
+			U_LOG_I("pacer: [%s jit=%.2fms] safe=%.2fms (cap=%.2fms) enc=%.2fms net=%.2fms vdec=%.2fms dec=%.2fms blit=%.2fms disp=%.2fms r2d=%.2fms hrep=%u hdrop=%u hearly=%u drop_max=%.2fms",
+			        jitter_buffered.load(std::memory_order_relaxed) ? "BUF" : "UL",
+			        last_jitter_ns * 1e-6,
 			        safe_present_to_decoded_ns * 1e-6,
 			        early_steal_cap_ns * 1e-6,
 			        (feedback.encode_end - feedback.encode_begin) * 1e-6,
@@ -368,5 +494,11 @@ void pacer::reset()
 {
 	std::lock_guard lock(mutex);
 	std::ranges::fill(frame_times, frame_time{});
+	tick_late_drops = 0;
+	tick_cap_pin_drops = 0;
+	bad_ticks = 0;
+	clean_ticks = 0;
+	if (mode == pacing_mode::automatic)
+		jitter_buffered.store(false, std::memory_order_relaxed);
 }
 } // namespace wivrn
