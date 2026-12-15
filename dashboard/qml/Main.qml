@@ -10,6 +10,7 @@ import io.github.wivrn.wivrn
 Kirigami.ApplicationWindow {
     id: root
     title: i18n("WiVRn dashboard")
+    visible: !Autostart.startMinimized
 
     ConnectUsbDialog {
         id: select_usb_device
@@ -19,7 +20,55 @@ Kirigami.ApplicationWindow {
         id: systray
         visible: true
         icon.source: Qt.resolvedUrl("wivrn.svg")
-        onActivated: root.visible = !root.visible
+        tooltip: "Fast WiVRn"
+        onActivated: (reason) => {
+            if (reason === SystemTrayIcon.Context)
+                return;
+            if (root.visible) {
+                root.hide();
+            } else {
+                root.show();
+                root.raise();
+                root.requestActivate();
+            }
+        }
+        menu: Menu {
+            MenuItem {
+                text: root.visible ? "Hide Dashboard" : "Show Dashboard"
+                onTriggered: {
+                    if (root.visible) {
+                        root.hide();
+                    } else {
+                        root.show();
+                        root.raise();
+                        root.requestActivate();
+                    }
+                }
+            }
+            MenuSeparator {}
+            MenuItem {
+                text: "Quit"
+                onTriggered: {
+                    if (WivrnServer.ownServer && WivrnServer.sessionRunning) {
+                        root.show();
+                        root.raise();
+                        root.requestActivate();
+                        confirm_close.open();
+                    } else {
+                        Qt.quit();
+                    }
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: Autostart
+        function onActivateRequested() {
+            root.show();
+            root.raise();
+            root.requestActivate();
+        }
     }
 
     Component{
@@ -37,8 +86,10 @@ Kirigami.ApplicationWindow {
     }
 
     onClosing: (close) => {
-        if (WivrnServer.ownServer && WivrnServer.sessionRunning)
-        {
+        if (DashboardSettings.minimize_to_tray && Autostart.systemTrayAvailable) {
+            close.accepted = false;
+            root.hide();
+        } else if (WivrnServer.ownServer && WivrnServer.sessionRunning) {
             close.accepted = false;
             confirm_close.open();
         } else {
@@ -406,7 +457,7 @@ Kirigami.ApplicationWindow {
             }
             SteamLaunchOptions {
                 id: steam_info
-                visible: root.server_started && WivrnServer.steamCommand != ""
+                visible: root.server_started && (WivrnServer.steamCommand != "" || SteamEnv.enabled)
             }
 
             Item {

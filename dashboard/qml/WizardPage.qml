@@ -302,7 +302,7 @@ Kirigami.ScrollablePage {
             }
 
             SteamLaunchOptions {
-                visible: WivrnServer.steamCommand != ""
+                visible: WivrnServer.steamCommand != "" || SteamEnv.enabled
                 Layout.topMargin: 2 * Kirigami.Units.largeSpacing
             }
 

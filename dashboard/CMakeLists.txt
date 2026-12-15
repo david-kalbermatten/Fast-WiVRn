@@ -14,6 +14,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 add_executable(wivrn-dashboard
+    autostart.cpp
     avahi.cpp
     main.cpp
     wivrn_server.cpp
@@ -23,6 +24,7 @@ add_executable(wivrn-dashboard
     escape_string.cpp
     settings.cpp
     steam.cpp
+    steam_env.cpp
     adb.cpp
     apk_installer.cpp
     firewall.cpp

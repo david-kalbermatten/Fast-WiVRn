@@ -1,3 +1,4 @@
+#include "autostart.h"
 #include "version.h"
 #include "wivrn_config.h"
 #include <KAboutData>
@@ -5,6 +6,8 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
 #include <QCoroQml>
 #include <QCoroQmlTask>
 #include <QQmlApplicationEngine>
@@ -46,6 +49,22 @@ int main(int argc, char * argv[])
 
 	// Set aboutData as information about the app
 	KAboutData::setApplicationData(aboutData);
+
+	QCommandLineParser parser;
+	aboutData.setupCommandLine(&parser);
+	QCommandLineOption minimizedOption(
+	        QStringList{QStringLiteral("m"), QStringLiteral("minimized"), QStringLiteral("background")},
+	        QStringLiteral("Start minimized in the system tray."));
+	parser.addOption(minimizedOption);
+	parser.process(app);
+	aboutData.processCommandLine(&parser);
+
+	const bool startMinimized = parser.isSet(minimizedOption);
+	if (Autostart::tryActivateExistingInstance(startMinimized))
+		return 0;
+
+	Autostart::setStartMinimized(startMinimized);
+	app.setQuitOnLastWindowClosed(false);
 
 	QCoro::Qml::registerTypes();
 

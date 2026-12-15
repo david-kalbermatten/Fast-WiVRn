@@ -35,6 +35,8 @@ finish-args:
   # Set the active OpenXR / OpenVR runtime
   - --filesystem=xdg-config/openxr:create
   - --filesystem=xdg-config/openvr:create
+  # Optional zero-launch-args Steam systemd user environment drop-in
+  - --filesystem=xdg-config/environment.d:create
   # Access to SlimeVR IPC sockets
   - --filesystem=xdg-run/SlimeVRInput
   - --filesystem=xdg-run/SlimeVRRpc
