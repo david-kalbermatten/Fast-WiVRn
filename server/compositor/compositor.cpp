@@ -313,6 +313,7 @@ xrt_result_t compositor::layer_commit(xrt_graphics_sync_handle_t sync_handle)
 	view_info = {
 	        .display_time = session.get_offset().to_headset(frame.rendering.predicted_display_time_ns),
 	        .alpha = layer_accum.data.env_blend_mode == XRT_BLEND_MODE_ALPHA_BLEND,
+	        .paced_display = pacer.is_jitter_buffered(),
 	};
 
 	trace::instant_feedback("begin", frame.rendering.id, os_monotonic_get_ns());
@@ -717,6 +718,7 @@ compositor::compositor(wivrn_session & session) :
                   session.get_settings()->cas_sharpness)
 {
 	comp_base * c_base = this;
+	pacer.set_pacing_mode(session.get_settings()->pacing);
 	// Ensure we can safely cast pointers
 	assert(intptr_t(&base) == intptr_t(this));
 	auto res = vk_init_from_given(
@@ -831,6 +833,11 @@ void compositor::set_bitrate(uint32_t bitrate)
 void compositor::set_cas_sharpness(float sharpness)
 {
 	foveation.set_cas_sharpness(sharpness);
+}
+
+void compositor::set_pacing_mode(pacing_mode mode)
+{
+	pacer.set_pacing_mode(mode);
 }
 
 void compositor::set_framerate(float hz)

@@ -348,6 +348,7 @@ const std::vector<config_field> & configuration::config_fields()
 	        scalar("environment_model", &configuration::environment_model),
 	        scalar("high_power_mode", &configuration::high_power_mode),
 	        scalar("low_latency_display", &configuration::low_latency_display),
+	        scalar("pacing_mode", &configuration::pacing_setting),
 	        scalar("fps_divider", &configuration::fps_divider),
 	        scalar("extended_config", &configuration::extended_config),
 	        scalar("preferred_refresh_rate", &configuration::preferred_refresh_rate),
@@ -653,4 +654,19 @@ void configuration::set_posture(posture p)
 {
 	std::lock_guard lock(mutex);
 	default_posture = p;
+}
+
+void configuration::set_pacing_mode(wivrn::pacing_mode mode)
+{
+	std::lock_guard lock(mutex);
+	pacing_setting = mode;
+	low_latency_display = (mode != wivrn::pacing_mode::smooth);
+}
+
+wivrn::pacing_mode configuration::get_pacing_mode() const
+{
+	std::lock_guard lock(mutex);
+	if (pacing_setting)
+		return *pacing_setting;
+	return low_latency_display ? wivrn::pacing_mode::automatic : wivrn::pacing_mode::smooth;
 }

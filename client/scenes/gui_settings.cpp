@@ -439,15 +439,35 @@ void settings_streaming(const settings_context & ctx)
 	const std::string disconnect_tip = ctx.in_game ? _C("tooltip for disabled settings", "Disconnect to change this setting.") : std::string{};
 	std::vector<setting> list;
 
-	list.push_back({
-	        .id = "##low_latency_display",
-	        .label = "Low-latency frame display",
-	        .description = "Always show the newest decoded frame immediately instead of holding frames for server pacing.",
-	        .ui = ui_kind::toggle,
-	        .get_bool = [&config] { return config.low_latency_display; },
-	        .set_bool = [&config](bool v) { config.low_latency_display = v; config.save(); },
-	        .default_bool = default_config.low_latency_display,
-	});
+	{
+		const auto pmode = config.get_pacing_mode();
+		auto pacing_desc = [&]() -> std::string {
+			switch (pmode)
+			{
+				case wivrn::pacing_mode::automatic:
+					return "Ultra-low latency on clean links; automatically adds a 1-frame jitter buffer only during sustained Wi-Fi spikes, then drops back once clean.";
+				case wivrn::pacing_mode::low_latency:
+					return "Always display the newest decoded frame immediately for minimum latency (best on USB-Ethernet or clean Wi-Fi 6E).";
+				case wivrn::pacing_mode::smooth:
+					return "Always pace frames with a 1-frame jitter buffer to absorb noisy Wi-Fi spikes at the cost of ~1 frame of latency.";
+			}
+			return {};
+		};
+		list.push_back({
+		        .id = "##pacing_mode",
+		        .label = "Frame pacing",
+		        .description = pacing_desc(),
+		        .ui = ui_kind::combo,
+		        .get_int = [&config] { return int(config.get_pacing_mode()); },
+		        .set_int = [&config, &ctx](int v) {
+			        config.set_pacing_mode(wivrn::pacing_mode(std::clamp(v, 0, 2)));
+			        config.save();
+			        if (ctx.on_streaming_changed)
+				        ctx.on_streaming_changed(); },
+		        .options = [] { return std::vector<std::string>{"Auto", "Low Latency", "Smooth"}; },
+		        .default_int = int(default_config.get_pacing_mode()),
+		});
+	}
 
 	auto codec_name = [](std::optional<wivrn::video_codec> codec) -> std::string {
 		if (not codec)

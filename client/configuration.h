@@ -156,6 +156,7 @@ private:
 	std::map<feature, bool> features;
 	std::optional<float> stream_scale;
 	std::optional<foveation_mode> foveation_setting;
+	std::optional<wivrn::pacing_mode> pacing_setting;
 	float height_offset_standing = default_height_offset_standing;
 	float height_offset_seated = default_height_offset_seated;
 	posture default_posture = posture::standing;
@@ -180,6 +181,9 @@ public:
 	void set_foveation_mode(foveation_mode);
 	foveation_mode get_foveation_mode() const;
 	foveation_mode get_default_foveation_mode() const;
+
+	void set_pacing_mode(wivrn::pacing_mode);
+	wivrn::pacing_mode get_pacing_mode() const;
 
 	float get_default_headset_scale(foveation_mode mode, uint32_t native_w = 0, uint32_t native_h = 0, float target_fps = 0.0f) const;
 	float get_headset_scale(uint32_t native_w = 0, uint32_t native_h = 0, float target_fps = 0.0f) const;
