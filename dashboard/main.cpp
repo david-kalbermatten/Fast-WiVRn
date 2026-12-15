@@ -27,9 +27,9 @@ int main(int argc, char * argv[])
 
 	KAboutData aboutData(
 	        QStringLiteral("wivrn-dashboard"),
-	        i18nc("@title", "Fast WiVRn"),
+	        QStringLiteral("Fast WiVRn"),
 	        wivrn::display_version(),
-	        i18n("Fast WiVRn server"),
+	        QStringLiteral("Play your PC VR games on a standalone headset"),
 	        KAboutLicense::GPL_V3,
 	        i18n("(c) 2022-2026 WiVRn development team & Fast WiVRn contributors"));
 

@@ -9,7 +9,7 @@ import io.github.wivrn.wivrn
 
 Kirigami.ApplicationWindow {
     id: root
-    title: i18n("WiVRn dashboard")
+    title: "Fast WiVRn"
     visible: !Autostart.startMinimized
 
     ConnectUsbDialog {

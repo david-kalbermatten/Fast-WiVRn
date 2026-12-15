@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Fast WiVRn server
+Name=Fast WiVRn
 Comment=Play your PC VR games on a standalone headset
-GenericName=Fast WiVRn dashboard
+GenericName=PC VR streaming
 Exec=@CMAKE_INSTALL_PREFIX@/bin/wivrn-dashboard
 Icon=io.github.david_kalbermatten.fastwivrn
 Type=Application
