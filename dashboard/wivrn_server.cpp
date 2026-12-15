@@ -149,7 +149,23 @@ void wivrn_server::start_server()
 				}
 			});
 
-			server_process->start(server_path(), QApplication::arguments().mid(1));
+			QStringList server_args;
+			const auto raw_args = QApplication::arguments().mid(1);
+			for (qsizetype i = 0; i < raw_args.size(); ++i)
+			{
+				const auto & arg = raw_args[i];
+				if (arg == QLatin1String("-m") or arg == QLatin1String("--minimized") or arg == QLatin1String("--background"))
+					continue;
+				if (arg == QLatin1String("--desktopfile"))
+				{
+					++i;
+					continue;
+				}
+				if (arg.startsWith(QLatin1String("--desktopfile=")))
+					continue;
+				server_args.push_back(arg);
+			}
+			server_process->start(server_path(), server_args);
 			ownServerChanged();
 		}
 

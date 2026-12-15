@@ -94,6 +94,31 @@ Kirigami.ScrollablePage {
                 text: i18n("Auto connect from USB")
             }
 
+            Controls.CheckBox {
+                id: autostart_tray
+                text: "Start in system tray at login"
+                checked: Autostart.enabled
+                enabled: !Autostart.busy
+                onToggled: {
+                    const target = checked;
+                    checked = Qt.binding(function() { return Autostart.enabled; });
+                    Autostart.setEnabled(target);
+                }
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: Autostart.statusMessage.length > 0
+                text: Autostart.statusMessage
+                type: Kirigami.MessageType.Warning
+                showCloseButton: true
+            }
+
+            Controls.CheckBox {
+                id: minimize_to_tray
+                text: "Minimize to system tray when closing window"
+            }
+
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
             }
@@ -373,6 +398,7 @@ Kirigami.ScrollablePage {
         Settings.rawTracking = raw_tracking.checked;
 
         DashboardSettings.auto_connect_usb = auto_connect_usb.checked;
+        DashboardSettings.minimize_to_tray = minimize_to_tray.checked;
     }
 
     function load() {
@@ -387,6 +413,7 @@ Kirigami.ScrollablePage {
         raw_tracking.checked = Settings.rawTracking;
 
         auto_connect_usb.checked = DashboardSettings.auto_connect_usb;
+        minimize_to_tray.checked = DashboardSettings.minimize_to_tray;
 
         openvr_combobox.load()
 
