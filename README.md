@@ -22,21 +22,21 @@ Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stre
 
 - **Fixes NVIDIA Linux 10 ms Vulkan stalls:** polls Vulkan fences/semaphores in Monado to eliminate periodic 10 ms wakeups that previously caused frame drops and judder at 120 Hz.
 - **Single-stream side-by-side (SBS) + dual-NVENC 2-strip P1 encoding:** removes left/right eye micro-asynchrony and halves encode/decode overhead (`1.7–2.2 ms` encode on RTX 4090).
-- **Closed-loop adaptive pacer:** tracks tail decode latencies (including late/evicted frames), bounds margin with a refresh-rate- and network-adaptive early-steal ceiling, and uses an asymmetric `app_pacer` EMA to eliminate headset frame repeats (`hrep = 0` at 120 Hz).
+- **Closed-loop adaptive pacer:** tracks tail decode latencies (including late/evicted frames), bounds margin with a refresh-rate- and network-adaptive early-steal ceiling, stays zero-buffer ultra-low-latency on clean links while automatically engaging a 1-frame jitter buffer during sustained Wi-Fi spikes (`Auto` / `Low Latency` / `Smooth`), and uses an asymmetric `app_pacer` EMA to eliminate headset frame repeats (`hrep = 0` at 120 Hz).
 - **500 Hz head & controller tracking:** direct raw tracking fast path with velocity smoothing and bounded extrapolation for responsive, overshoot-free controller movement.
 - **Streamlined resolution & decoder-budgeted foveation:** decouples **Render resolution** (PC supersampling), **Foveation** (`Off`, `Balanced`, `Performance`, plus `Custom` under Extended config), and **Headset resolution** (swapchain output). Automatically sizes the video stream from the headset's measured `MediaCodec` throughput and refresh rate so every headset stays inside its low-latency decode envelope.
 - **Live PC-side sharpening (CAS) & faster headset GPU path:** optional 5-tap AMD FidelityFX CAS in **Post-processing** (`0%` default, live-adjustable in VR, `0 ms` headset GPU cost), a bit-exact FP16 branchless sRGB→linear shader (`99% → 36%` Adreno GPU load at `2160×2160 @ 120 Hz`), and automatic conservative subsampled hardware foveation (`XR_FB_foveation` + `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`, cutting `ATWGPU` by `29%` and keeping `150%` `3240×3240 @ 120 Hz` locked at `88%` GPU with `0` late frames on Pico 4).
 - **Real-time CPU & GPU scheduling:** `SCHED_RR` priority via `rtkit` (including XDG Desktop Portal support inside Flatpak) and `VK_KHR_global_priority`, protecting VR streaming from background desktop load.
-- **VR-friendly UI & side-by-side install:** `±1` step buttons on all sliders, separate Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package (`org.meumeu.wivrn.fast`), and isolated XDG config dir (`wivrn-fast`).
+- **VR-friendly UI, tray autostart & zero-launch-args Steam setup:** `±1` step buttons on all VR sliders, multi-DE tray autostart (`--minimized` + XDG Background Portal), one-click Steam OpenXR auto-setup (no per-game launch options, no logout/reboot, yields automatically to SteamVR / Steam Link VR), separate Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package (`org.meumeu.wivrn.fast`), and isolated XDG config dir (`wivrn-fast`).
 
 > [!NOTE]
 > For root causes, design rationale, and benchmark measurements behind each change, see the [Technical Research & Benchmark Notes](research/README.md).
 
 # About
 
-Fast WiVRn is an application that streams PC VR games from a **Linux** computer to a standalone VR headset.
+Fast WiVRn is an application that streams PC VR games from a **Linux** computer to a standalone Android VR headset, consisting of the **Fast WiVRn** PC host application and a matching **Fast WiVRn** headset client app.
 
-WiVRn support a wide range of VR devices:
+Fast WiVRn supports a wide range of standalone VR devices:
 
 | Headset | Supported | Notes |
 |:--------:|:--------:|:--------:|
@@ -60,24 +60,24 @@ WiVRn support a wide range of VR devices:
 # Getting started
 
 
-## PC Server/Dashboard
+## PC Host App
 
-Download the standalone Flatpak bundle (`fast-wivrn-server-x86_64.flatpak`) or Ubuntu `.deb` from the [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) page:
+Download the standalone Flatpak bundle (`fast-wivrn.flatpak`) or Ubuntu `.deb` from the [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) page:
 
 ```bash
-flatpak install fast-wivrn-server-x86_64.flatpak
+flatpak install --user fast-wivrn.flatpak
 ```
 
-The Flatpak installs side-by-side as `io.github.david_kalbermatten.fastwivrn` and includes both [xrizer](https://github.com/Supreeeme/xrizer/) and [OpenComposite](https://gitlab.com/znixian/OpenOVR/).
+The Flatpak installs side-by-side with upstream WiVRn as **Fast WiVRn** (`io.github.david_kalbermatten.fastwivrn`, isolated config in `wivrn-fast`) and includes both [xrizer](https://github.com/Supreeeme/xrizer/) and [OpenComposite](https://gitlab.com/znixian/OpenOVR/).
 
 Note that due to Flatpak sandboxing, some features such as support for SteamVR tracked (Lighthouse) devices, or virtual gamepad/keyboard/input devices forwarded from the headset, may not be available.
 
-## Headset Client/App
+## Headset Client App
 
-Follow the wizard in the PC dashboard or download `FastWiVRn-*-release.apk` from [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) and sideload it via `adb install`. It installs side-by-side next to stock WiVRn as **Fast WiVRn** (`org.meumeu.wivrn.fast`).
+Follow the wizard in **Fast WiVRn** on your PC or download `FastWiVRn-*-release.apk` from [GitHub Releases](https://github.com/david-kalbermatten/Fast-WiVRn/releases) and sideload it via `adb install`. It installs side-by-side next to stock WiVRn as **Fast WiVRn** (`org.meumeu.wivrn.fast`).
 
 > [!WARNING]
-> Use the **Fast WiVRn** client APK together with the **Fast WiVRn** PC server — single-stream SBS mode requires the matching client.
+> Use the **Fast WiVRn** client APK together with the **Fast WiVRn** PC app: single-stream SBS mode and the adaptive 2-regime pacer require the matching client.
 
 > [!TIP]
 > If the headset fails to connect to the computer, see [troubleshooting](#troubleshooting).
@@ -94,20 +94,21 @@ Avahi must be running:
 systemctl enable --now avahi-daemon
 ```
 
-On SteamOS, the Avahi configuration needs to be modified to allow user services such as WiVRn to publish services on the network; see https://github.com/WiVRn/WiVRn/issues/1001#issuecomment-4940906113 for instructions on how to do so.
+- If a firewall is installed, open port `5353/UDP` for Avahi and ports `9757/UDP+TCP` for Fast WiVRn.
+- For example, with UFW run `ufw allow 5353/udp` and `ufw allow 9757`.
 
-- If a firewall is installed, open port 5353/UDP for Avahi and ports 9757/UDP+TCP for WiVRn.
-- For example, if using UFW run `ufw allow 5353/udp` and `ufw allow 9757`.
+> [!NOTE]
+> **For SteamOS:** the Avahi configuration needs to be modified to allow user services such as Fast WiVRn to publish services on the network; see [these instructions](https://github.com/WiVRn/WiVRn/issues/1001#issuecomment-4940906113).
 
-### Start the PC server process
-The graphical frontend is listed as "WiVRn server" in the application list, and is `wivrn-dashboard` on command line. On first start, a wizard will guide you through the initial steps.
+### Start Fast WiVRn on PC
+The desktop application is listed as **Fast WiVRn** in your application launcher (`wivrn-dashboard` on the command line, with `-m` / `--minimized` to start in the system tray). On first start, a wizard guides you through the initial steps. In **Settings**, you can also enable **Start in system tray at login** and **Minimize to system tray when closing window**.
 
-The actual server for headless usage is `wivrn-server`. When installed through your distribution's package manager, a systemd user service named `wivrn` is also installed, which can be enabled to automatically start on login with `systemctl --user enable --now wivrn`.
+For headless usage, the server binary is `wivrn-server`. When installed through a native package manager, a systemd user service named `wivrn` is also installed (`systemctl --user enable --now wivrn`).
 
-For Steam games, depending on the installation method, you may need to set launch options in the Steam properties for each game you want to run. Either the dashboard or command line output will display the launch command if it is required.
+For Steam games, enable **Automatic Steam setup** in **Settings** (or the setup wizard) so VR games launch directly from Steam with no per-game launch options and no logout/reboot required; it yields automatically to SteamVR / Steam Link VR whenever Fast WiVRn is not connected. For manual per-game launch options, OpenVR (`xrizer`/`OpenComposite`), and Steam Flatpak overrides, see [Notes for OpenVR and Steam](docs/steamvr.md).
 
 ### Start the headset application
-On the headset, when installed from the store, simply start `WiVRn`. If you installed the app via the dashboard, or manually via `adb`, it will be in an "unknown sources" section.
+On the headset, start **Fast WiVRn** (if installed via the PC wizard or manually via `adb`, it appears in your headset's Unknown Sources / Sideloaded apps section).
 
 On first start, it will ask if you want to enable some features such as microphone, hand tracking, eye tracking, etc., as they will require permissions to be granted. It is possible to grant those later from the Settings tab.
 
@@ -128,9 +129,9 @@ When the headset is connected and no XR application is running, it will show an 
 You can set an application to be started automatically when your headset is connected, in the dashboard settings or [manually](docs/configuration.md#application).
 
 ## Steam Flatpak
-Flatpak applications are only able to access the Flatpak version of WiVRn.
+Flatpak applications are only able to access the Flatpak version of Fast WiVRn.
 
-If you're using the Steam Flatpak, you'll need to grant read only access to the following paths:
+If you're using the Steam Flatpak (`com.valvesoftware.Steam`), grant read-only access to the following paths:
 
 ```bash
 flatpak override \
@@ -142,9 +143,7 @@ flatpak override \
   com.valvesoftware.Steam
 ```
 
-When using a user installation of flatpak Steam, use `override --user` instead of `override`.
-
-The same overrides should work for other VR applications distributed as Flatpaks.
+When using a `--user` installation of Flatpak Steam, use `flatpak override --user` instead of `flatpak override`. The same overrides work for other VR applications distributed as Flatpaks.
 
 # Building
 
@@ -169,9 +168,9 @@ If the server list is empty in the headset app:
 
 <details><summary>How do I use a wired connection manually?</summary>
 
-- Make sure the WiVRn Server is installed and running on your computer
-- Make sure you have the WiVRn app installed on your headset
-- After starting the "WiVRn Server" on your computer and ensuring your device is connected to your PC via cable, run the following in your terminal (Note: using `adb` on some devices may require developer mode to be enabled):
+- Make sure **Fast WiVRn** is installed and running on your computer
+- Make sure you have the **Fast WiVRn** app installed on your headset
+- After starting **Fast WiVRn** on your computer and ensuring your device is connected to your PC via cable, run the following in your terminal (Note: using `adb` on some devices may require developer mode to be enabled):
    - ```bash
       adb reverse tcp:9757 tcp:9757
       adb shell am start -a android.intent.action.VIEW -d "wivrn+tcp://localhost" org.meumeu.wivrn.fast

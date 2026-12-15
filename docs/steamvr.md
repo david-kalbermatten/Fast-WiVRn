@@ -1,14 +1,46 @@
 # Notes for OpenVR and Steam
 
-WiVRn only provides an OpenXR runtime. For games that use OpenVR, [xrizer](https://github.com/Supreeeme/xrizer) or [OpenComposite](https://gitlab.com/znixian/OpenOVR/) should be used to translate the APIs.
+Fast WiVRn provides an OpenXR runtime. For games that use OpenVR, [xrizer](https://github.com/Supreeeme/xrizer) or [OpenComposite](https://gitlab.com/znixian/OpenOVR/) translates OpenVR calls to OpenXR.
 
-If using Steam, games will be sandboxed by pressure vessel, which does not passthrough OpenXR by default.
-- Files under `/usr` are mapped into `/run/host/usr`. If xrizer/OpenComposite is installed there, make sure `VR_OVERRIDE` or `~/.config/openvr/openvrpaths.vrpath` uses `/run/host/usr` prefix.
-- `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` must be set to passthrough the WiVRn OpenXR manifest, library locations, and socket location.
+## Automatic Steam Setup (Recommended)
 
-By default, WiVRn attempts to automatically find xrizer and OpenComposite in a number of places:
-- When WiVRn is shipped as a flatpak, it uses a provided copy of xrizer by default.
-- WiVRn attempts to autodetect xrizer and OpenComposite in a number of places (see `OVR_COMPAT_SEARCH_PATH` in `CMakeLists.txt`).
-- The `openvr-compat-path` configuration may be used for an unexpected install location.
+By default, Steam's pressure-vessel container does not pass host OpenXR runtimes through to games. Fast WiVRn includes a one-click **Automatic Steam setup** toggle in **Settings** (and the Setup Wizard) that:
 
-If it is found, WiVRn adjusts the `openvrpaths.vrpath` file, and includes whitelisting the xrizer/OpenComposite path and setting `VR_OVERRIDE` in the environment variables.
+- Writes `~/.config/environment.d/90-fast-wivrn.conf` with `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` (plus `PRESSURE_VESSEL_FILESYSTEMS_RW` automatically for `--system` Flatpak installs).
+- Applies it immediately to the live `systemd --user` and D-Bus activation environment (no logout or reboot required), and offers a one-click **Restart Steam** button if Steam is already running.
+- Yields automatically to SteamVR / Steam Link VR whenever Fast WiVRn is not connected (it never sets `VR_OVERRIDE` globally).
+
+## Manual Per-Game Launch Options
+
+If you prefer configuring games individually instead of using Automatic Steam setup, expand **Show manual launch options** in the dashboard and paste the shown command into each game's Steam **Properties → General → Launch options**:
+
+- `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` passes the active OpenXR manifest, library paths, and WiVRn socket into pressure-vessel.
+- Files under `/usr` are mapped into `/run/host/usr` inside pressure-vessel. If `xrizer` or `OpenComposite` is installed there, make sure `VR_OVERRIDE` or `~/.config/openvr/openvrpaths.vrpath` uses the `/run/host/usr` prefix.
+
+## OpenVR Compatibility (`xrizer` / `OpenComposite`)
+
+By default, Fast WiVRn automatically locates `xrizer` and `OpenComposite`:
+
+- When installed as a Flatpak, Fast WiVRn bundles and uses `xrizer` by default (with `OpenComposite` also included).
+- On native installs, Fast WiVRn searches standard locations (see `OVR_COMPAT_SEARCH_PATH` in `CMakeLists.txt`).
+- You can override the path manually via `openvr-compat-path` in [configuration.md](configuration.md).
+
+When a headset connects, `wivrn-server` updates `active_runtime.json` and `openvrpaths.vrpath`, and restores the previous configuration once the session disconnects.
+
+## Steam Flatpak
+
+Flatpak applications can only access the Flatpak version of Fast WiVRn.
+
+If you are using Steam as a Flatpak (`com.valvesoftware.Steam`), grant read-only access to Fast WiVRn's runtime and socket paths:
+
+```bash
+flatpak override \
+  --filesystem=xdg-run/wivrn:ro \
+  --filesystem=xdg-data/flatpak/app/io.github.david_kalbermatten.fastwivrn:ro \
+  --filesystem=/var/lib/flatpak/app/io.github.david_kalbermatten.fastwivrn:ro \
+  --filesystem=xdg-config/openxr:ro \
+  --filesystem=xdg-config/openvr:ro \
+  com.valvesoftware.Steam
+```
+
+When using a `--user` installation of Flatpak Steam, use `flatpak override --user` instead of `flatpak override`. The same overrides work for other VR applications distributed as Flatpaks.
