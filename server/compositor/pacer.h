@@ -63,6 +63,7 @@ private:
 	std::atomic<bool> jitter_buffered = false;
 	uint32_t tick_late_drops = 0;
 	uint32_t tick_cap_pin_drops = 0;
+	uint32_t tick_early_steals = 0;
 	uint32_t bad_ticks = 0;
 	uint32_t clean_ticks = 0;
 

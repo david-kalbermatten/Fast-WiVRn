@@ -35,7 +35,6 @@
 
 DEBUG_GET_ONCE_FLOAT_OPTION(client_margin_ms, "WIVRN_CLIENT_MARGIN_MS", 1.2f)
 DEBUG_GET_ONCE_FLOAT_OPTION(pacer_percentile, "WIVRN_PACER_PERCENTILE", 99.5f)
-DEBUG_GET_ONCE_FLOAT_OPTION(pacer_max_ms, "WIVRN_PACER_MAX_MS", 25.0f)
 
 namespace wivrn
 {
@@ -71,6 +70,27 @@ static size_t get_pacer_window(uint64_t frame_duration_ns)
 	return std::clamp<size_t>(n, 90, 360);
 }
 
+static float get_pacer_max_ms(uint64_t frame_duration_ns)
+{
+	// An explicit WIVRN_PACER_MAX_MS override always wins; an empty or
+	// garbage value falls through to the refresh-rate-relative default.
+	if (const char * env = std::getenv("WIVRN_PACER_MAX_MS"))
+	{
+		char * end = nullptr;
+		const float v = std::strtof(env, &end);
+		if (end != env)
+			return std::clamp(v, 4.0f, 50.0f);
+	}
+	if (frame_duration_ns == 0)
+		return 25.0f; // legacy fixed ceiling until the refresh rate is known
+	// Refresh-rate-relative ceiling: ~3.5 frame periods (~29 ms @ 120 Hz,
+	// ~39 ms @ 90 Hz, ~49 ms @ 72 Hz) so low-refresh headsets are not crushed
+	// by a fixed 25 ms guard while high-refresh setups keep identical
+	// runaway-stall protection.
+	const float frame_ms = float(frame_duration_ns) / 1'000'000.0f;
+	return std::clamp(3.5f * frame_ms, 4.0f, 50.0f);
+}
+
 pacer::pacer(uint64_t frame_duration) :
         frame_duration_ns(frame_duration),
         client_margin_ms{
@@ -87,7 +107,7 @@ pacer::pacer(uint64_t frame_duration) :
                 .max = 30.0,
         },
         percentile(std::clamp(debug_get_float_option_pacer_percentile(), 50.0f, 99.5f)),
-        max_safe_ms(std::clamp(debug_get_float_option_pacer_max_ms(), 4.0f, 50.0f)),
+        max_safe_ms(get_pacer_max_ms(frame_duration)),
         wake_margin_ns(1'500'000),
         frame_times(get_pacer_window(frame_duration)),
         frame_times_compute(frame_times),
@@ -155,8 +175,10 @@ pacer::pacer(uint64_t frame_duration) :
 
 		        const uint32_t recent_late = tick_late_drops;
 		        const uint32_t recent_cap_drops = tick_cap_pin_drops;
+		        const uint32_t recent_early = tick_early_steals;
 		        tick_late_drops = 0;
 		        tick_cap_pin_drops = 0;
+		        tick_early_steals = 0;
 
 		        bool buffered = jitter_buffered.load(std::memory_order_relaxed);
 		        if (mode == pacing_mode::low_latency)
@@ -182,8 +204,13 @@ pacer::pacer(uint64_t frame_duration) :
 			        const int64_t exit_jitter_ns = std::max<int64_t>(0, frame_duration_ns - 2'000'000);
 			        if (not buffered)
 			        {
-				        const bool tick_bad = recent_cap_drops >= 2 and
-				                              (p95 + margin_ns > cap0_ns or jitter_ns > enter_jitter_ns);
+				        // Regime 1 entry on sustained visible UL failure: cap-pinned late
+				        // drops with the ceiling binding, or a run of early steals (frames
+				        // blitted ahead of VSync make the headset repeat them), which the
+				        // late-drop counters alone cannot see.
+				        const bool tick_bad = (recent_cap_drops >= 2 and
+				                               (p95 + margin_ns > cap0_ns or jitter_ns > enter_jitter_ns)) or
+				                              recent_early >= 3;
 				        if (tick_bad)
 				        {
 					        if (++bad_ticks >= 6)
@@ -276,6 +303,7 @@ void pacer::set_frame_duration(uint64_t frame_duration_ns)
 	const size_t new_window = get_pacer_window(frame_duration_ns);
 	if (new_window != frame_times.size())
 		frame_times.assign(new_window, frame_time{});
+	max_safe_ms = get_pacer_max_ms(frame_duration_ns);
 }
 
 void pacer::set_pacing_mode(pacing_mode m)
@@ -403,7 +431,10 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 	{
 		int64_t blit_latency_ns = offset.from_headset(feedback.blitted) - times.present;
 		if (blit_latency_ns < safe_present_to_decoded_ns - frame_duration_ns / 2)
+		{
 			++hmd_early;
+			++tick_early_steals;
+		}
 
 		if (++hmd_frames >= 120)
 		{
@@ -496,6 +527,7 @@ void pacer::reset()
 	std::ranges::fill(frame_times, frame_time{});
 	tick_late_drops = 0;
 	tick_cap_pin_drops = 0;
+	tick_early_steals = 0;
 	bad_ticks = 0;
 	clean_ticks = 0;
 	if (mode == pacing_mode::automatic)
