@@ -25,7 +25,7 @@ ColumnLayout {
             }
         }
         Kirigami.ContextualHelpButton {
-            toolTipText: "Writes ~/.config/environment.d/90-fast-wivrn.conf and applies it immediately via systemd --user (no logout or reboot). Only exposes whichever OpenXR runtime is currently active, so SteamVR and Steam Link VR continue working normally when Fast WiVRn is not connected."
+            toolTipText: "Writes ~/.config/environment.d/90-fast-wivrn.conf and applies it to the live systemd --user and D-Bus activation environment. Most desktops pick this up immediately, but if Steam still does not use Fast WiVRn after enabling it, restart Steam once or reboot. Only exposes whichever OpenXR runtime is currently active, so SteamVR and Steam Link VR continue working normally when Fast WiVRn is not connected."
         }
     }
 
@@ -33,14 +33,14 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: SteamEnv.enabled && SteamEnv.activeInSession && !SteamEnv.steamNeedsRestart && SteamEnv.statusMessage.length === 0
         type: Kirigami.MessageType.Positive
-        text: "Active — launch VR games directly from Steam with no per-game launch options."
+        text: "Active. Launch VR games directly from Steam with no per-game launch options. If a game still does not start through Fast WiVRn, restart Steam once or reboot so the desktop session picks up the new environment."
     }
 
     Kirigami.InlineMessage {
         Layout.fillWidth: true
         visible: SteamEnv.enabled && SteamEnv.steamNeedsRestart && SteamEnv.statusMessage.length === 0
         type: Kirigami.MessageType.Information
-        text: "Enabled! Restart Steam once so it picks up the new environment (no logout or reboot needed)."
+        text: "Enabled! Restart Steam once so it picks up the new environment. If Steam still does not use Fast WiVRn afterwards, reboot once."
         actions: [
             Kirigami.Action {
                 text: "Restart Steam"

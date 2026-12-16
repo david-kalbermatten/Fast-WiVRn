@@ -338,7 +338,7 @@ void SteamEnv::restartSteam()
 	});
 	connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
 		proc->deleteLater();
-		setStatusMessage(QStringLiteral("Could not restart Steam automatically — please restart Steam manually."));
+		setStatusMessage(QStringLiteral("Could not restart Steam automatically. Please restart Steam manually."));
 		setBusy(false);
 	});
 	proc->start();

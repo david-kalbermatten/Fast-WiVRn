@@ -7,7 +7,7 @@ Fast WiVRn provides an OpenXR runtime. For games that use OpenVR, [xrizer](https
 By default, Steam's pressure-vessel container does not pass host OpenXR runtimes through to games. Fast WiVRn includes a one-click **Automatic Steam setup** toggle in **Settings** (and the Setup Wizard) that:
 
 - Writes `~/.config/environment.d/90-fast-wivrn.conf` with `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` (plus `PRESSURE_VESSEL_FILESYSTEMS_RW` automatically for `--system` Flatpak installs).
-- Applies it immediately to the live `systemd --user` and D-Bus activation environment (no logout or reboot required), and offers a one-click **Restart Steam** button if Steam is already running.
+- Applies it to the live `systemd --user` and D-Bus activation environment. Most desktops need no logout or reboot, but some only pick the change up after restarting Steam or rebooting once; a one-click **Restart Steam** button is offered when Steam is already running.
 - Yields automatically to SteamVR / Steam Link VR whenever Fast WiVRn is not connected (it never sets `VR_OVERRIDE` globally).
 
 ## Manual Per-Game Launch Options
