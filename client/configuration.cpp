@@ -459,7 +459,7 @@ foveation_mode configuration::get_foveation_mode() const
 
 foveation_mode configuration::get_default_foveation_mode() const
 {
-	return check_feature(feature::eye_gaze) ? foveation_mode::aggressive : foveation_mode::off;
+	return check_feature(feature::eye_gaze) ? foveation_mode::aggressive : foveation_mode::mild;
 }
 
 namespace
