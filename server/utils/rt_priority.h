@@ -28,7 +28,7 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 		const char * env = std::getenv("WIVRN_RT");
 		if (env and std::atoi(env) == 0)
 		{
-			U_LOG_I("rt_priority: WIVRN_RT=0 — real-time scheduling disabled (A/B mode)");
+			U_LOG_I("rt_priority: WIVRN_RT=0, real-time scheduling disabled (A/B mode)");
 			return true;
 		}
 		return false;

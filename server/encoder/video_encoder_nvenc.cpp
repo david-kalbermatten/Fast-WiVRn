@@ -347,7 +347,7 @@ video_encoder_nvenc::video_encoder_nvenc(
 	}
 	else if (want_split_encode)
 	{
-		U_LOG_I("nvenc: enabled 2-strip split encoding (dual NVENC) for %ux%u", extent.width, extent.height);
+		U_LOG_I("nvenc: enabled 2-strip split encoding for %ux%u", extent.width, extent.height);
 	}
 	NVENC_CHECK(init_status);
 
