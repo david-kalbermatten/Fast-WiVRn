@@ -363,20 +363,17 @@ void settings_video(const settings_context & ctx)
 			});
 		}
 
-		if (config.extended_config)
-		{
-			list.push_back({
-			        .id = "##lock_headset_res",
-			        .label = "Lock headset resolution to render",
-			        .description = "Keep headset output resolution matched to PC render resolution (clamped to the maximum allowed by the selected foveation mode).",
-			        .ui = ui_kind::toggle,
-			        .get_bool = [&config] { return config.lock_headset_resolution; },
-			        .set_bool = [&config](bool v) { config.lock_headset_resolution = v; config.save(); },
-			        .default_bool = default_config.lock_headset_resolution,
-			        .enabled = [&ctx] { return not ctx.in_game; },
-			        .disabled_tooltip = disconnect_tip,
-			});
-		}
+		list.push_back({
+		        .id = "##lock_headset_res",
+		        .label = "Lock headset resolution to render",
+		        .description = "Keep headset output resolution matched to PC render resolution (clamped to the maximum allowed by the selected foveation mode).",
+		        .ui = ui_kind::toggle,
+		        .get_bool = [&config] { return config.lock_headset_resolution; },
+		        .set_bool = [&config](bool v) { config.lock_headset_resolution = v; config.save(); },
+		        .default_bool = default_config.lock_headset_resolution,
+		        .enabled = [&ctx] { return not ctx.in_game; },
+		        .disabled_tooltip = disconnect_tip,
+		});
 
 		const std::string headset_desc = fov_mode == foveation_mode::off
 		                                         ? fmt::format(
@@ -394,7 +391,7 @@ void settings_video(const settings_context & ctx)
 		        int(std::lround(config.get_default_headset_scale(fov_mode, width, height, target_fps) * 100.0f)),
 		        max_headset);
 
-		const bool headset_locked = config.extended_config and config.lock_headset_resolution;
+		const bool headset_locked = config.lock_headset_resolution;
 		list.push_back({
 		        .id = "##headset_resolution",
 		        .label = "Headset resolution",

@@ -558,7 +558,7 @@ int configuration::max_headset_pct(uint32_t native_w, uint32_t native_h, uint32_
 int configuration::effective_headset_pct(uint32_t native_w, uint32_t native_h, uint32_t max_swapchain_w, uint32_t max_swapchain_h, float target_fps) const
 {
 	const int max_pct = max_headset_pct(native_w, native_h, max_swapchain_w, max_swapchain_h);
-	const int raw_pct = (extended_config and lock_headset_resolution)
+	const int raw_pct = lock_headset_resolution
 	                            ? int(std::lround(resolution_scale * 100.0f))
 	                            : int(std::lround(get_headset_scale(native_w, native_h, target_fps) * 100.0f));
 	return std::clamp(raw_pct, 50, max_pct);

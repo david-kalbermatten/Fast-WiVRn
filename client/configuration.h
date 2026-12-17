@@ -82,7 +82,7 @@ public:
 	std::optional<float> minimum_refresh_rate;
 	float resolution_scale = 1.2;
 	std::optional<float> headset_resolution_scale;
-	bool lock_headset_resolution = false;
+	bool lock_headset_resolution = true;
 	float manual_stream_scale = 0.83f;
 	float cas_sharpness = 0.0f;
 	std::optional<wivrn::video_codec> codec;
