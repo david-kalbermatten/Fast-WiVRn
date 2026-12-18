@@ -66,6 +66,10 @@ private:
 	uint32_t tick_early_steals = 0;
 	uint32_t bad_ticks = 0;
 	uint32_t clean_ticks = 0;
+	// Remaining ticks of the post-BUF-exit re-engagement cooldown (auto mode).
+	// 0 = cooldown inactive. Armed on a clean BUF exit, decremented once per
+	// regime evaluation tick while not buffered.
+	uint32_t buf_cooldown_ticks = 0;
 
 	int64_t last_wake_up_ns = 0;
 
@@ -74,6 +78,9 @@ private:
 	u_var_draggable_f32 fixed_pipeline_ms;
 	float percentile = 80.0f;
 	float max_safe_ms = 12.0f;
+	// WIVRN_BUF_COOLDOWN_S: seconds of re-engagement hysteresis after a clean
+	// BUF exit (0 disables). Read once at construction, clamped to [0, 600].
+	float buf_cooldown_s = 75.0f;
 	int64_t wake_margin_ns = 1'000'000;
 
 	struct frame_time

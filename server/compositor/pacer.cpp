@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 
 #include "os/os_time.h"
@@ -35,6 +36,7 @@
 
 DEBUG_GET_ONCE_FLOAT_OPTION(client_margin_ms, "WIVRN_CLIENT_MARGIN_MS", 1.2f)
 DEBUG_GET_ONCE_FLOAT_OPTION(pacer_percentile, "WIVRN_PACER_PERCENTILE", 99.5f)
+DEBUG_GET_ONCE_FLOAT_OPTION(buf_cooldown_s, "WIVRN_BUF_COOLDOWN_S", 75.0f)
 
 namespace wivrn
 {
@@ -91,6 +93,32 @@ static float get_pacer_max_ms(uint64_t frame_duration_ns)
 	return std::clamp(3.5f * frame_ms, 4.0f, 50.0f);
 }
 
+// The auto-mode regime state machine below evaluates once per
+// regime_eval_frames blitted frames (see the hmd_frames % regime_eval_frames
+// gate in on_feedback), so wall-time quantities must be converted with this
+// tick period, not with the 120-frame feedback log window.
+constexpr uint32_t regime_eval_frames = 30;
+
+// Severe-storm thresholds that allow BUF re-engagement while the post-exit
+// cooldown is armed (auto mode only). Evidence from the 72-min tester log
+// (90 Hz, 2878 x 120-frame windows): steady-state UL noise is median 4 /
+// p90 9 early steals or drops per 120-frame window (~2.3 per 30-frame tick),
+// while genuine jitter storms (drop_max 40-65 ms) show 32-38 drops per
+// window (~8 per tick if spread evenly, far more in bursts). 8 per tick sits
+// between the noise floor and real link collapses, so routine cap0
+// saturation cannot bypass the cooldown but a collapsing link is absorbed.
+constexpr uint32_t severe_early_steals = 8;
+constexpr uint32_t severe_cap_drops = 8;
+
+static uint32_t buf_cooldown_ticks_for(float seconds, int64_t frame_duration_ns)
+{
+	if (seconds <= 0.0f or frame_duration_ns <= 0)
+		return 0; // cooldown disabled (also guards the unknown-refresh-rate state)
+	const int64_t tick_ns = int64_t(regime_eval_frames) * frame_duration_ns;
+	const int64_t ticks = int64_t(std::llround(double(seconds) * double(U_TIME_1S_IN_NS) / double(tick_ns)));
+	return std::clamp(ticks, int64_t(1), int64_t(std::numeric_limits<uint32_t>::max()));
+}
+
 pacer::pacer(uint64_t frame_duration) :
         frame_duration_ns(frame_duration),
         client_margin_ms{
@@ -108,6 +136,7 @@ pacer::pacer(uint64_t frame_duration) :
         },
         percentile(std::clamp(debug_get_float_option_pacer_percentile(), 50.0f, 99.5f)),
         max_safe_ms(get_pacer_max_ms(frame_duration)),
+        buf_cooldown_s(std::clamp(debug_get_float_option_buf_cooldown_s(), 0.0f, 600.0f)),
         wake_margin_ns(1'500'000),
         frame_times(get_pacer_window(frame_duration)),
         frame_times_compute(frame_times),
@@ -186,12 +215,14 @@ pacer::pacer(uint64_t frame_duration) :
 			        buffered = false;
 			        bad_ticks = 0;
 			        clean_ticks = 0;
+			        buf_cooldown_ticks = 0;
 		        }
 		        else if (mode == pacing_mode::smooth)
 		        {
 			        buffered = true;
 			        bad_ticks = 0;
 			        clean_ticks = 0;
+			        buf_cooldown_ticks = 0;
 		        }
 		        else if (samples.size() >= 30)
 		        {
@@ -211,7 +242,31 @@ pacer::pacer(uint64_t frame_duration) :
 				        const bool tick_bad = (recent_cap_drops >= 2 and
 				                               (p95 + margin_ns > cap0_ns or jitter_ns > enter_jitter_ns)) or
 				                              recent_early >= 3;
-				        if (tick_bad)
+				        if (buf_cooldown_ticks > 0)
+				        {
+					        // Post-exit hysteresis: block automatic re-engagement while armed.
+					        // cap0 saturation is structural (target = P99.5 + margin routinely
+					        // exceeds cap0 = P05 + T - 1.5 ms), so without the cooldown the pacer
+					        // flips back into BUF seconds after a clean exit and pays the +8 ms
+					        // jitter-buffer latency repeatedly. Only a genuine storm (thresholds
+					        // above) engages early; the cooldown always expires, so engagement is
+					        // never blocked indefinitely.
+					        --buf_cooldown_ticks;
+					        if (recent_early >= severe_early_steals or recent_cap_drops >= severe_cap_drops)
+					        {
+						        buffered = true;
+						        bad_ticks = 0;
+						        clean_ticks = 0;
+						        buf_cooldown_ticks = 0;
+						        U_LOG_I("pacer: severe storm during BUF cooldown (early=%u, cap_drops=%u, p95_jit=%.2fms, p95=%.2fms, cap0=%.2fms), engaging 1-frame jitter buffer",
+						                recent_early,
+						                recent_cap_drops,
+						                jitter_ns * 1e-6,
+						                p95 * 1e-6,
+						                cap0_ns * 1e-6);
+					        }
+				        }
+				        else if (tick_bad)
 				        {
 					        if (++bad_ticks >= 6)
 					        {
@@ -241,6 +296,8 @@ pacer::pacer(uint64_t frame_duration) :
 						        buffered = false;
 						        bad_ticks = 0;
 						        clean_ticks = 0;
+						        // Arm re-engagement hysteresis; see buf_cooldown_ticks_for().
+						        buf_cooldown_ticks = buf_cooldown_ticks_for(buf_cooldown_s, frame_duration_ns);
 						        U_LOG_I("pacer: link clean (p95_jit=%.2fms, p95=%.2fms, cap0=%.2fms), returning to ultra-low-latency mode",
 						                jitter_ns * 1e-6,
 						                p95 * 1e-6,
@@ -314,6 +371,7 @@ void pacer::set_pacing_mode(pacing_mode m)
 	mode = m;
 	bad_ticks = 0;
 	clean_ticks = 0;
+	buf_cooldown_ticks = 0;
 	if (mode == pacing_mode::low_latency)
 		jitter_buffered.store(false, std::memory_order_relaxed);
 	else if (mode == pacing_mode::smooth)
@@ -463,7 +521,7 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 			hmd_early = 0;
 			hmd_drop_max_dec_ns = 0;
 		}
-		if (hmd_frames % 30 == 0)
+		if (hmd_frames % regime_eval_frames == 0)
 		{
 			std::unique_lock compute_lock(compute_mutex);
 			frame_times_compute = frame_times;
@@ -530,6 +588,7 @@ void pacer::reset()
 	tick_early_steals = 0;
 	bad_ticks = 0;
 	clean_ticks = 0;
+	buf_cooldown_ticks = 0;
 	if (mode == pacing_mode::automatic)
 		jitter_buffered.store(false, std::memory_order_relaxed);
 }
