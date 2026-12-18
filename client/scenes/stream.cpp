@@ -284,9 +284,10 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 			info.settings.preferred_refresh_rate = guessed_fps;
 		}
 
+		float target_fps = 0.0f;
 		{
 			const float max_rate = *std::max_element(info.available_refresh_rates.begin(), info.available_refresh_rates.end());
-			const float target_fps = (info.settings.preferred_refresh_rate > 0.0f ? info.settings.preferred_refresh_rate : max_rate) / float(std::max(1u, config.fps_divider));
+			target_fps = (info.settings.preferred_refresh_rate > 0.0f ? info.settings.preferred_refresh_rate : max_rate) / float(std::max(1u, config.fps_divider));
 			auto [sw, sh] = config.compute_stream_eye_extent(native_w, native_h, max_swap_w, max_swap_h, target_fps);
 			info.stream_eye_width = sw;
 			info.stream_eye_height = sh;
@@ -377,6 +378,18 @@ std::shared_ptr<scenes::stream> scenes::stream::create(std::unique_ptr<wivrn_ses
 		{
 			info.supported_codecs = decoder::supported_codecs();
 		}
+
+		spdlog::info(
+		        "Stream config: {} native {}x{} render scale {}% foveation {} stream {}x{} bitrate {} Mbit/s target {:.1f} Hz",
+		        application::get_hmd_traits().model_name(),
+		        native_w,
+		        native_h,
+		        int(std::lround(config.resolution_scale * 100)),
+		        magic_enum::enum_name(config.get_foveation_mode()),
+		        info.stream_eye_width,
+		        info.stream_eye_height,
+		        info.settings.bitrate_bps / 1'000'000,
+		        target_fps);
 
 		return info;
 	}());
