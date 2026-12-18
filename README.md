@@ -18,10 +18,10 @@
 > [!TIP]
 > **Compared to upstream WiVRn:** eliminates 120 Hz micro-judder and inter-eye desync, delivers snappier and smoother controller tracking, cuts headset GPU load by nearly two-thirds at native resolution, and makes **150% supersampled 120 Hz** smooth and lag-free, bringing Linux PCVR streaming on par with **Virtual Desktop**.
 
-Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stream SBS video, 500 Hz raw tracking, closed-loop adaptive pacing, real-time scheduling, `80 Mbps` 10-bit HEVC, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
+Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stream SBS video, 500 Hz raw tracking, closed-loop adaptive pacing, real-time scheduling, `50 Mbps` 10-bit HEVC, and NVENC preferred by default on NVIDIA GPUs (Vulkan Video / VAAPI on AMD & Intel).
 
 - **Fixes NVIDIA Linux 10 ms Vulkan stalls:** polls Vulkan fences/semaphores in Monado to eliminate periodic 10 ms wakeups that previously caused frame drops and judder at 120 Hz.
-- **Single-stream side-by-side (SBS) + dual-NVENC 2-strip P1 encoding:** removes left/right eye micro-asynchrony and halves encode/decode overhead (`1.7–2.2 ms` encode on RTX 4090).
+- **Single-stream side-by-side (SBS) + 2-strip split P1 encoding:** removes left/right eye micro-asynchrony and halves encode/decode overhead (`1.7–2.2 ms` encode on RTX 4090).
 - **Closed-loop adaptive pacer:** tracks tail decode latencies (including late/evicted frames), bounds margin with a refresh-rate- and network-adaptive early-steal ceiling, stays zero-buffer ultra-low-latency on clean links while automatically engaging a 1-frame jitter buffer during sustained Wi-Fi spikes (`Auto` / `Low Latency` / `Smooth`), and uses an asymmetric `app_pacer` EMA to eliminate headset frame repeats (`hrep = 0` at 120 Hz).
 - **500 Hz head & controller tracking:** direct raw tracking fast path with velocity smoothing and bounded extrapolation for responsive, overshoot-free controller movement.
 - **Streamlined resolution & decoder-budgeted foveation:** decouples **Render resolution** (PC supersampling), **Foveation** (`Off`, `Balanced`, `Performance`, plus `Custom` under Extended config), and **Headset resolution** (swapchain output). Automatically sizes the video stream from the headset's measured `MediaCodec` throughput and refresh rate so every headset stays inside its low-latency decode envelope.
