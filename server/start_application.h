@@ -51,6 +51,9 @@ class forked_children : public children_manager
 	};
 	std::unordered_map<pid_t, watches> children;
 	std::function<void()> state_changed_cb;
+	// set while an intentional shutdown is in progress: children killed by
+	// stop() must not report their exit status as an unexpected death
+	bool stopping = false;
 
 public:
 	forked_children(std::function<void()> state_changed_cb);

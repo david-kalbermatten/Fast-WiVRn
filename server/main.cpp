@@ -206,6 +206,9 @@ const AvahiPoll * poll_api;
 guint server_watch;
 guint server_kill_watch;
 pid_t server_pid;
+// true once kill_server() decided to stop the server: its signal-based exit
+// status is expected and must not be reported as an unexpected death
+bool server_kill_requested = false;
 std::optional<std::jthread> connection_thread;
 
 std::unique_ptr<children_manager> children;
@@ -250,6 +253,8 @@ void update_fsm();
 
 void start_server(configuration config)
 {
+	// a freshly started server must report unexpected deaths again
+	server_kill_requested = false;
 	server_pid = do_fork ? fork() : 0;
 
 	if (server_pid < 0)
@@ -305,7 +310,8 @@ void start_server(configuration config)
 		wivrn_server_set_session_running(dbus_server, true);
 		server_watch = g_child_watch_add(server_pid, [](pid_t, int status, void *) {
 			wivrn_server_set_session_running(dbus_server, false);
-			display_child_status(status, "Server");
+			if (not (server_kill_requested and WIFSIGNALED(status)))
+				display_child_status(status, "Server");
 			g_source_remove(server_watch);
 			if (server_kill_watch)
 				g_source_remove(server_kill_watch);
@@ -322,6 +328,7 @@ void start_server(configuration config)
 
 void kill_server()
 {
+	server_kill_requested = true;
 	wivrn_ipc_socket_main_loop->send(to_monado::stop{});
 
 	// Send SIGTERM after 1s if it is still running

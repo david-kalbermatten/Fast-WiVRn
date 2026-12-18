@@ -557,8 +557,16 @@ xrt_result_t compositor::get_display_refresh_rate(float * hz)
 
 xrt_result_t compositor::request_display_refresh_rate(float hz)
 {
+	// The idle adjuster polls this with 0 while no app session exists:
+	// only log actual changes, and the idle case at debug level.
+	if (hz != requested_refresh_rate.load())
+	{
+		if (hz == 0)
+			U_LOG_D("request refresh rate: %fHz", hz);
+		else
+			U_LOG_I("request refresh rate: %fHz", hz);
+	}
 	requested_refresh_rate = hz;
-	U_LOG_I("request refresh rate: %fHz", hz);
 	if (hz > 0)
 	{
 		try

@@ -109,6 +109,9 @@ void forked_children::start_application(const std::vector<std::string> & args, c
 	if (args.empty())
 		return;
 
+	// a freshly started application must report unexpected deaths again
+	stopping = false;
+
 	pid_t application_pid = fork();
 
 	if (application_pid < 0)
@@ -126,7 +129,8 @@ void forked_children::start_application(const std::vector<std::string> & args, c
 			        {
 				        std::cerr << "Failed to update child application information" << std::endl;
 			        }
-			        display_child_status(status, "Application");
+			        if (not self->stopping)
+				        display_child_status(status, "Application");
 			        const auto & watches = node.mapped();
 			        g_source_remove(watches.child);
 			        if (watches.kill)
@@ -204,6 +208,9 @@ bool forked_children::running() const
 
 void forked_children::stop()
 {
+	// The SIGKILL escalation below only runs after this point, so setting the
+	// flag here covers both the SIGTERM and the SIGKILL paths.
+	stopping = true;
 	for (auto & [pid, watches]: children)
 	{
 		kill(-pid, SIGTERM);

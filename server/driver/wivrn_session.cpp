@@ -366,6 +366,8 @@ xrt_result_t wivrn::wivrn_session::create_session(std::unique_ptr<wivrn_connecti
 		}
 	}
 
+	self->log_headset_info();
+
 	*out_xsysd = self.release();
 	return XRT_SUCCESS;
 }
@@ -1105,7 +1107,18 @@ void wivrn_session::run_net(std::stop_token stop)
 		}
 		catch (const std::exception & e)
 		{
-			U_LOG_W("Network exception: %s, Session paused.", e.what());
+			// A headset that disconnects while no app session is running is
+			// normal idle recovery: the session pauses and waits for a new
+			// connection. Only a disconnect during an active session is a warning.
+			uint32_t session_count;
+			{
+				scoped_lock lock(xrt_system.sessions.mutex);
+				session_count = xrt_system.sessions.count;
+			}
+			if (session_count == 0)
+				U_LOG_I("headset disconnected while idle, session paused: %s", e.what());
+			else
+				U_LOG_W("Network exception: %s, Session paused.", e.what());
 			pause_session();
 
 			reconnect(stop);
@@ -1273,6 +1286,28 @@ std::pair<bool, std::optional<std::string>> wivrn_session::validate_headset_info
 	return std::make_pair(warn, std::nullopt);
 }
 
+void wivrn_session::log_headset_info()
+{
+	const auto & info = get_info();
+	const auto & s = info.settings;
+
+	std::string line = "headset:";
+	if (not info.system_name.empty())
+		line += " '" + info.system_name + "'";
+	line += std::format(" render {}x{}/eye stream {}x{}/eye foveation={}",
+	                    info.render_eye_width,
+	                    info.render_eye_height,
+	                    info.stream_eye_width,
+	                    info.stream_eye_height,
+	                    info.foveation_enabled ? "on" : "off");
+	if (s.bitrate_bps != 0)
+		line += std::format(" bitrate={:.1f}Mbps", s.bitrate_bps / 1'000'000.0);
+	if (s.preferred_refresh_rate != 0)
+		line += std::format(" rate={:.0f}Hz", s.preferred_refresh_rate);
+	line += std::format(" pacing={}", magic_enum::enum_name(s.pacing));
+	U_LOG_I("%s", line.c_str());
+}
+
 void wivrn_session::reconnect(std::stop_token stop)
 {
 	assert(mnd_ipc_server);
@@ -1332,6 +1367,8 @@ void wivrn_session::reconnect(std::stop_token stop)
 			headset_info.language = info.language;
 			headset_info.country = info.country;
 			headset_info.variant = info.variant;
+
+			log_headset_info();
 
 			break;
 		}

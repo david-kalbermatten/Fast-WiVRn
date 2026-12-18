@@ -248,6 +248,9 @@ private:
 	// checks if a headset is usable with this session
 	std::pair<bool, std::optional<std::string>> validate_headset_info(const from_headset::headset_info_packet & info);
 
+	// logs a single self-describing line about the connected headset
+	void log_headset_info();
+
 	// xrt_system implementation
 	xrt_result_t get_roles(xrt_system_roles * out_roles);
 	xrt_result_t feature_inc(xrt_device_feature_type type);
