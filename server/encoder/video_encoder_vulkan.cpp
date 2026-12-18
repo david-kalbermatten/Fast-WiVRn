@@ -867,27 +867,37 @@ void wivrn::video_encoder_vulkan::present_image(vk::Image y_cbcr, vk::SemaphoreS
 	}
 
 	bool update_rate_control = false;
+	// Only update rate control when the requested values actually differ from
+	// the ones currently set in rate_control_layer.
 	if (auto bitrate = pending_bitrate.exchange(0); bitrate and rate_control)
 	{
-		rate_control_layer.averageBitrate = std::min<uint64_t>(bitrate, encode_caps.maxBitrate);
-		switch (rate_control->rateControlMode)
+		auto average_bitrate = std::min<uint64_t>(bitrate, encode_caps.maxBitrate);
+		if (average_bitrate != rate_control_layer.averageBitrate)
 		{
-			case vk::VideoEncodeRateControlModeFlagBitsKHR::eCbr:
-				rate_control_layer.maxBitrate = rate_control_layer.averageBitrate;
-				break;
-			case vk::VideoEncodeRateControlModeFlagBitsKHR::eVbr:
-				rate_control_layer.maxBitrate = std::min(2 * rate_control_layer.averageBitrate, encode_caps.maxBitrate);
-				break;
-			default:
-				break;
+			rate_control_layer.averageBitrate = average_bitrate;
+			switch (rate_control->rateControlMode)
+			{
+				case vk::VideoEncodeRateControlModeFlagBitsKHR::eCbr:
+					rate_control_layer.maxBitrate = rate_control_layer.averageBitrate;
+					break;
+				case vk::VideoEncodeRateControlModeFlagBitsKHR::eVbr:
+					rate_control_layer.maxBitrate = std::min(2 * rate_control_layer.averageBitrate, encode_caps.maxBitrate);
+					break;
+				default:
+					break;
+			}
+			update_rate_control = true;
 		}
-		update_rate_control = true;
 	}
 	if (auto framerate = pending_framerate.exchange(0); framerate and rate_control)
 	{
-		rate_control_layer.frameRateNumerator = uint32_t(framerate * 1'000'000);
-		rate_control_layer.frameRateDenominator = 1'000'000;
-		update_rate_control = true;
+		auto frame_rate_numerator = uint32_t(framerate * 1'000'000);
+		if (frame_rate_numerator != rate_control_layer.frameRateNumerator or rate_control_layer.frameRateDenominator != 1'000'000)
+		{
+			rate_control_layer.frameRateNumerator = frame_rate_numerator;
+			rate_control_layer.frameRateDenominator = 1'000'000;
+			update_rate_control = true;
+		}
 	}
 	if (update_rate_control)
 		video_cmd_buf.controlVideoCodingKHR(

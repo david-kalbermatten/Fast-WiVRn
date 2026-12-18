@@ -293,19 +293,34 @@ void video_encoder_x264::present_image(vk::Image y_cbcr, vk::SemaphoreSubmitInfo
 std::optional<video_encoder::data> video_encoder_x264::encode(uint8_t slot, uint64_t frame_index)
 {
 	bool reconfigure = false;
+	bool framerate_changed = false;
+	// Only reconfigure when the requested values actually differ from the
+	// ones currently set in param: an identical reconfig would pointlessly
+	// reset the IDR handler.
 	if (auto framerate = pending_framerate.exchange(0))
 	{
-		reconfigure = true;
-		param.i_fps_num = framerate * 1'000'000;
-		param.i_fps_den = 1'000'000;
+		auto fps_num = int(framerate * 1'000'000);
+		if (fps_num != param.i_fps_num or param.i_fps_den != 1'000'000)
+		{
+			reconfigure = true;
+			framerate_changed = true;
+			param.i_fps_num = fps_num;
+			param.i_fps_den = 1'000'000;
+		}
 	}
 	if (auto bitrate = pending_bitrate.exchange(0))
 	{
-		reconfigure = true;
-		auto fps_mul = param.i_fps_num / (float)param.i_fps_den;
-		param.rc.i_bitrate = bitrate / 1000;
-		param.rc.i_vbv_buffer_size = param.rc.i_bitrate / fps_mul * 1.1;
-		param.rc.i_vbv_max_bitrate = param.rc.i_bitrate;
+		auto kbps = bitrate / 1000;
+		// a framerate change rescales the VBV buffer size even when the
+		// bitrate itself is unchanged
+		if (kbps != param.rc.i_bitrate or framerate_changed)
+		{
+			reconfigure = true;
+			auto fps_mul = param.i_fps_num / (float)param.i_fps_den;
+			param.rc.i_bitrate = kbps;
+			param.rc.i_vbv_buffer_size = param.rc.i_bitrate / fps_mul * 1.1;
+			param.rc.i_vbv_max_bitrate = param.rc.i_bitrate;
+		}
 	}
 	auto & idr_handler = ((default_idr_handler &)*idr);
 	if (reconfigure)

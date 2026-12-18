@@ -523,14 +523,20 @@ std::optional<video_encoder::data> video_encoder_nvenc::encode(uint8_t slot, uin
 	auto new_bitrate = pending_bitrate.exchange(0);
 	auto new_framerate = pending_framerate.exchange(0);
 
-	if (new_bitrate || new_framerate)
+	// Skip the reconfiguration when the requested values match the current
+	// ones: nvEncReconfigureEncoder would needlessly reset the encoder and
+	// force an IDR frame. Reconfigures and logs then only happen on change.
+	const bool bitrate_changed = new_bitrate and new_bitrate != bitrate;
+	const bool framerate_changed = new_framerate and new_framerate != fps;
+
+	if (bitrate_changed or framerate_changed)
 	{
-		if (new_framerate)
+		if (framerate_changed)
 			U_LOG_I("nvenc: reconfiguring framerate, new value: %f", new_framerate);
 		else
 			new_framerate = fps;
 
-		if (new_bitrate)
+		if (bitrate_changed)
 			U_LOG_I("nvenc: reconfiguring bitrate, new value: %d", new_bitrate);
 		else
 			new_bitrate = bitrate;
