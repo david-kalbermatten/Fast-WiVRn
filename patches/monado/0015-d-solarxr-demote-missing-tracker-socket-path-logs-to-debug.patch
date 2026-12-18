@@ -1,0 +1,44 @@
+From 349cb8f0a1312f561b0811cff4ed056f59a87eb6 Mon Sep 17 00:00:00 2001
+From: David Kalbermatten <david@fast-wivrn.local>
+Date: Fri, 18 Dec 2026 10:13:21 +0100
+Subject: [PATCH 15/16] d/solarxr: demote missing tracker socket path logs to debug
+
+SlimeVR/SolarXR body tracking is optional. When the tracker software
+is not installed, solarxr_ipc_socket_find() probes three candidate
+paths and logs every miss at WARN, then the final failure at ERROR.
+This is the normal state when the device is absent, not an error, so
+demote both probe-not-found messages to DEBUG. Control flow is
+unchanged: the socket is still reported as not found.
+---
+ src/xrt/drivers/solarxr/solarxr_ipc_socket.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/xrt/drivers/solarxr/solarxr_ipc_socket.c b/src/xrt/drivers/solarxr/solarxr_ipc_socket.c
+index 85e9cad37..ee6c9cc80 100644
+--- a/src/xrt/drivers/solarxr/solarxr_ipc_socket.c
++++ b/src/xrt/drivers/solarxr/solarxr_ipc_socket.c
+@@ -98,7 +98,9 @@ check_socket_path(const enum u_logging_level log_level, const char path[const])
+ 	struct stat result = {0};
+ 	const bool found = stat(path, &result) == 0 && S_ISSOCK(result.st_mode);
+ 	if (!found) {
+-		U_LOG_IFL_W(log_level, "path not found: %s", path);
++		// not-found is the normal state when the optional tracker is not
++		// installed: probe each candidate path quietly
++		U_LOG_IFL_D(log_level, "path not found: %s", path);
+ 	}
+ 	return found;
+ }
+@@ -151,7 +153,9 @@ solarxr_ipc_socket_find(const enum u_logging_level log_level, const char filenam
+ 
+ 	if (path_len <= 0 || (unsigned)path_len >= sizeof(addr.sun_path) ||
+ 	    !check_socket_path(log_level, addr.sun_path)) {
+-		U_LOG_IFL_E(log_level, "failed to resolve socket path");
++		// no candidate path exists: the optional tracker is simply not
++		// installed, which is not an error
++		U_LOG_IFL_D(log_level, "failed to resolve socket path");
+ 		return (struct sockaddr_un){0};
+ 	}
+ 
+-- 
+2.56.1
+

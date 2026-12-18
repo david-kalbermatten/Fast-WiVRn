@@ -1,0 +1,32 @@
+From 4d3ddc3977d08587df0f772b246972cce5ee15c7 Mon Sep 17 00:00:00 2001
+From: David Kalbermatten <david@fast-wivrn.local>
+Date: Fri, 18 Dec 2026 10:13:21 +0100
+Subject: [PATCH 16/16] ipc/server: demote OpenXR client info dump to debug
+
+Most OpenXR client connections are runtime-discovery probes
+(wineopenxr/steam/Unity) that never create a session, yet every one
+of them dumps the 13-line client info block at INFO, which made up
+roughly 9% of the WiVRn server log. Demote the dump to DEBUG and
+keep the client_state.info assignment unchanged.
+---
+ src/xrt/ipc/server/ipc_server_handler.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/xrt/ipc/server/ipc_server_handler.c b/src/xrt/ipc/server/ipc_server_handler.c
+index 0d49b27bf..5b0ed59c5 100644
+--- a/src/xrt/ipc/server/ipc_server_handler.c
++++ b/src/xrt/ipc/server/ipc_server_handler.c
+@@ -375,7 +375,9 @@ ipc_handle_instance_describe_client(volatile struct ipc_client_state *ics,
+ #undef P
+ 
+ 	// Log the pretty message.
+-	IPC_INFO(ics->server, "%s", sink.buffer);
++	// Most connections are runtime-discovery probes that never create a
++	// session, so keep the dump at debug level to avoid log spam.
++	IPC_DEBUG(ics->server, "%s", sink.buffer);
+ 
+ 	return XRT_SUCCESS;
+ }
+-- 
+2.56.1
+
