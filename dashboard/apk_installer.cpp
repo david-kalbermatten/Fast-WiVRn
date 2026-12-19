@@ -19,6 +19,7 @@
 #include "apk_installer.h"
 #include "escape_sandbox.h"
 #include "version.h"
+#include "version_compare.h"
 #include <KLocalization>
 #include <QCoroNetworkReply>
 #include <QCoroProcess>
@@ -39,6 +40,13 @@ bool apk_installer::isTagged() const
 QString apk_installer::currentVersion() const
 {
 	return wivrn::display_version();
+}
+
+bool apk_installer::isUpdateAvailable(const QString & installedVersion) const
+{
+	if (m_latestVersion.isEmpty() or installedVersion.isEmpty())
+		return false;
+	return wivrn::compare_versions(installedVersion.toStdString(), m_latestVersion.toStdString()) < 0;
 }
 
 QCoro::Task<> apk_installer::doRefreshLatestVersion()

@@ -27,6 +27,7 @@ add_executable(wivrn-dashboard
     steam_env.cpp
     adb.cpp
     apk_installer.cpp
+    version_compare.cpp
     firewall.cpp
     vulkan_info.cpp
 )

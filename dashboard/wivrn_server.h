@@ -206,6 +206,7 @@ public:
 	Q_PROPERTY(int speakerSampleRate READ speakerSampleRate NOTIFY speakerSampleRateChanged)
 	Q_PROPERTY(QStringList supportedCodecs READ supportedCodecs NOTIFY supportedCodecsChanged)
 	Q_PROPERTY(QString systemName READ systemName NOTIFY systemNameChanged)
+	Q_PROPERTY(QString headsetAddress READ headsetAddress NOTIFY headsetAddressChanged)
 	Q_PROPERTY(QString steamCommand READ steamCommand NOTIFY steamCommandChanged)
 
 	// hostnamed
@@ -329,6 +330,11 @@ public:
 		return m_systemName;
 	}
 
+	QString headsetAddress() const
+	{
+		return m_headsetAddress;
+	}
+
 	QString steamCommand() const
 	{
 		return m_steamCommand;
@@ -381,6 +387,7 @@ private:
 	int m_speakerSampleRate{};
 	QStringList m_supportedCodecs{};
 	QString m_systemName{};
+	QString m_headsetAddress{};
 	QString m_steamCommand{};
 
 Q_SIGNALS:
@@ -409,6 +416,7 @@ Q_SIGNALS:
 	void supportedCodecsChanged(QStringList);
 	void steamCommandChanged(QString);
 	void systemNameChanged(QString);
+	void headsetAddressChanged(QString);
 	void serverLogsChanged(QString);
 	void serverError(serverErrorData);
 };

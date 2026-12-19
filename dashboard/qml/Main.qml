@@ -411,13 +411,29 @@ Kirigami.ApplicationWindow {
                         }
                     }
 
+                    // ADB status, including network adb
+                    RowLayout {
+                        Kirigami.FormData.label: i18n("ADB")
+                        enabled: root.server_started
+                        visible: Adb.adbInstalled
+                        Controls.Label {
+                            text: {
+                                if (select_usb_device.connected_headset_count == 0)
+                                    return i18n("Not connected");
+                                return select_usb_device.connected_headset_is_network
+                                    ? i18n("Connected (wireless)")
+                                    : i18n("Connected (USB)");
+                            }
+                        }
+                    }
+
                     // USB mode
                     Controls.Button {
                         Kirigami.FormData.label: i18nc("label for USB status or connect button", "USB")
                         text: i18nc("usb connect button", "Connect (wired)")
                         onClicked: select_usb_device.connect()
                         enabled: root.server_started && !WivrnServer.headsetConnected
-                        visible: Adb.adbInstalled && select_usb_device.connected_headset_count > 0
+                        visible: Adb.adbInstalled && select_usb_device.connected_headset_usb_count > 0
                     }
 
                     Controls.Label {

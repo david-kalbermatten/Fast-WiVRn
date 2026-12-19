@@ -7,6 +7,8 @@ Kirigami.MenuDialog {
 
     property int connected_headset_count: 0
     property string connected_headset_serial: ""
+    property bool connected_headset_is_network: false
+    property int connected_headset_usb_count: 0
 
     title: i18n("Select your headset")
     showCloseButton: true
@@ -53,6 +55,8 @@ Kirigami.MenuDialog {
     function connected_devices_changed() {
         var n = Adb.rowCount();
         var nb_found = 0;
+        var nb_usb = 0;
+        var is_network = false;
 
         select_usb_device.actions.length = 0;
 
@@ -66,6 +70,12 @@ Kirigami.MenuDialog {
                 nb_found++;
                 select_usb_device.connected_headset_serial = serial;
 
+                // role 263 is RoleIsNetwork
+                if (Adb.data(Adb.index(i, 0), 263))
+                    is_network = true;
+                else
+                    nb_usb++;
+
                 select_usb_device.actions.push(usb_device_component.createObject(select_usb_device, {
                     "label": manufacturer + " " + model,
                     "serial": serial
@@ -74,6 +84,8 @@ Kirigami.MenuDialog {
         }
 
         select_usb_device.connected_headset_count = nb_found;
+        select_usb_device.connected_headset_is_network = is_network;
+        select_usb_device.connected_headset_usb_count = nb_usb;
         if (nb_found != 1)
             select_usb_device.connected_headset_serial = "";
 

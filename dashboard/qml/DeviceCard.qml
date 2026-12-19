@@ -13,6 +13,7 @@ Kirigami.Card {
     property alias name: label_name.text
     property string serial_number
     property bool is_wivrn_installed
+    property string wivrn_version: ""
     property bool installing: false
 
     Connections {
@@ -43,7 +44,13 @@ Kirigami.Card {
             Layout.fillWidth: true
             Layout.column: 0
             Layout.row: 1
-            text: device_card.is_wivrn_installed ? i18n("WiVRn is already installed on this device") : ""
+            text: {
+                if (!device_card.is_wivrn_installed)
+                    return "";
+                if (ApkInstaller.isUpdateAvailable(device_card.wivrn_version))
+                    return i18n("WiVRn %1 is installed, %2 is available", device_card.wivrn_version, ApkInstaller.latestVersion);
+                return i18n("WiVRn is already installed on this device");
+            }
         }
 
         Controls.Button {
@@ -51,7 +58,13 @@ Kirigami.Card {
             Layout.column: 1
             Layout.row: 0
             Layout.rowSpan: 2
-            text: device_card.is_wivrn_installed ? i18n("Reinstall WiVRn") : i18n("Install WiVRn")
+            text: {
+                if (!device_card.is_wivrn_installed)
+                    return i18n("Install WiVRn");
+                return ApkInstaller.isUpdateAvailable(device_card.wivrn_version)
+                    ? i18n("Update WiVRn")
+                    : i18n("Reinstall WiVRn");
+            }
             icon.name: "install-symbolic"
             onClicked: device_card.install()
             enabled: !ApkInstaller.busy

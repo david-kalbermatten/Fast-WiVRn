@@ -100,6 +100,9 @@ public:
 		return m_apkUrl != QUrl{};
 	}
 
+	// True when the given installed version is older than the latest release
+	Q_INVOKABLE bool isUpdateAvailable(const QString & installedVersion) const;
+
 	Q_INVOKABLE QCoro::QmlTask refreshLatestVersion()
 	{
 		return doRefreshLatestVersion();

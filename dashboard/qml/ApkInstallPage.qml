@@ -23,10 +23,12 @@ Kirigami.ScrollablePage {
             required property string model
             required property string manufacturer
             required property bool isWivrnInstalled
+            required property string wivrnVersion
 
             name: device_card.manufacturer + " " + device_card.model
             serial_number: device_card.serial
             is_wivrn_installed: device_card.isWivrnInstalled
+            wivrn_version: device_card.wivrnVersion
         }
 
         Kirigami.PlaceholderMessage {

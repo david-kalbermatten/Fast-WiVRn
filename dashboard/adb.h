@@ -24,6 +24,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <chrono>
 
 class adb : public QAbstractListModel
 {
@@ -37,6 +38,9 @@ class adb : public QAbstractListModel
 		QString app;
 		std::map<QString, QString> properties;
 		bool is_wivrn_installed = false;
+		// serials of network adb connections look like "ip:port"
+		bool is_network = false;
+		QString wivrn_version;
 	};
 
 	Q_PROPERTY(bool adbInstalled READ adbInstalled NOTIFY adbInstalledChanged)
@@ -56,6 +60,8 @@ public:
 		RoleModel,
 		RoleProduct,
 		RoleDevice,
+		RoleIsNetwork,
+		RoleWivrnVersion,
 	};
 	adb();
 
@@ -86,4 +92,9 @@ private:
 	QCoro::Task<> checkIfAdbIsInstalled();
 	QCoro::Task<> add_device(QString serial);
 	QCoro::Task<> doStartUsbConnection(QString serial, QString pin);
+	QCoro::Task<> tryConnectCachedDevice();
+
+	// network adb retry state
+	std::chrono::steady_clock::time_point m_last_network_try{};
+	bool m_network_connect_in_flight = false;
 };

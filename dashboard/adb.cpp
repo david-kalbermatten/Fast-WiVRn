@@ -25,6 +25,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <algorithm>
+#include <chrono>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -78,15 +79,11 @@ QCoro::Task<> adb::checkIfAdbIsInstalled()
 // BEGIN Poll devices
 QCoro::Task<> adb::on_poll_devices_timeout()
 {
-	if (m_android_devices.empty())
-	{
-		auto wait_for_usb_device = escape_sandbox(m_path, "wait-for-usb-device");
-		auto co_wait_for_usb_device = qCoro(*wait_for_usb_device);
-		QObject::connect(this, &QObject::destroyed, wait_for_usb_device.get(), &QProcess::terminate);
-
-		co_await co_wait_for_usb_device.start();
-		co_await co_wait_for_usb_device.waitForFinished(-1);
-	}
+	// Network headsets: try the cached address when nothing is connected.
+	// This used to block on wait-for-usb-device, which is why a headset
+	// only reachable over the network was never picked up.
+	if (m_android_devices.empty() and std::chrono::steady_clock::now() - m_last_network_try > 30s)
+		co_await tryConnectCachedDevice();
 
 	auto adb_devices = escape_sandbox(m_path, "devices");
 	adb_devices->setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -140,13 +137,51 @@ QCoro::Task<> adb::on_poll_devices_timeout()
 			if (not std::ranges::contains(m_android_devices, serial, &device::serial))
 				co_await add_device(serial);
 		}
-
-		QTimer::singleShot(500, this, &adb::on_poll_devices_timeout);
 	}
 	else
 	{
 		qDebug() << "adb failed";
 	}
+
+	// always reschedule, even after a transient failure, so the
+	// polling does not die until the next device event
+	QTimer::singleShot(m_android_devices.empty() ? 2000 : 500, this, &adb::on_poll_devices_timeout);
+}
+// END
+
+// BEGIN Network connect
+QCoro::Task<> adb::tryConnectCachedDevice()
+{
+	if (m_network_connect_in_flight)
+		co_return;
+
+	QSettings settings;
+	const QString address = settings.value("last_headset_ip").toString();
+	if (address.isEmpty())
+		co_return;
+
+	m_network_connect_in_flight = true;
+	m_last_network_try = std::chrono::steady_clock::now();
+
+	// adb tcpip mode listens on 5555; wireless debugging uses ephemeral
+	// ports and needs a manual pair/connect, which is out of scope here
+	const QString serial = address + ":5555";
+	auto adb_connect = escape_sandbox(m_path, "connect", serial);
+	adb_connect->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	auto co_connect = qCoro(*adb_connect);
+
+	co_await co_connect.start();
+	if (co_await co_connect.waitForFinished(3s))
+		qDebug() << "adb connect result:" << QString{adb_connect->readAllStandardOutput()}.trimmed();
+	else
+	{
+		// unreachable address: kill instead of hanging the polling chain
+		adb_connect->kill();
+		co_await co_connect.waitForFinished();
+		qDebug() << "adb connect to" << serial << "timed out";
+	}
+
+	m_network_connect_in_flight = false;
 }
 // END
 
@@ -159,6 +194,7 @@ QCoro::QmlTask adb::checkIfWivrnIsInstalled(QString serial)
 QCoro::Task<> adb::add_device(QString serial)
 {
 	device new_dev{.serial = serial};
+	new_dev.is_network = serial.contains(':');
 
 	auto list_packages = escape_sandbox(m_path, "-s", serial, "shell", "pm", "list", "packages");
 	list_packages->setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -212,6 +248,27 @@ QCoro::Task<> adb::add_device(QString serial)
 	if (not new_dev.properties.contains("ro.product.manufacturer") or not new_dev.properties.contains("ro.product.model"))
 		co_return;
 
+	if (new_dev.is_wivrn_installed)
+	{
+		// dumpsys is slow (100-300 ms), so only fetch the installed version
+		// once per device add, never on the polling path
+		auto dumpsys = escape_sandbox(m_path, "-s", serial, "shell", "dumpsys", "package", new_dev.app);
+		dumpsys->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+		auto co_dumpsys = qCoro(*dumpsys);
+		co_await co_dumpsys.start();
+		if (co_await co_dumpsys.waitForFinished(5s))
+		{
+			static const QRegularExpression version_re{"versionName=(\\S+)"};
+			if (auto match = version_re.match(QString{dumpsys->readAllStandardOutput()}); match.hasMatch())
+				new_dev.wivrn_version = match.captured(1);
+		}
+		else
+		{
+			dumpsys->kill();
+			qDebug() << "dumpsys package timed out for" << serial;
+		}
+	}
+
 	auto it = std::ranges::find(m_android_devices, new_dev.serial, &device::serial);
 	if (it == m_android_devices.end())
 	{
@@ -222,6 +279,8 @@ QCoro::Task<> adb::add_device(QString serial)
 	}
 	else
 	{
+		if (new_dev.wivrn_version.isEmpty())
+			new_dev.wivrn_version = it->wivrn_version;
 		*it = std::move(new_dev);
 		auto idx = index(m_android_devices.begin() - it);
 		dataChanged(idx, idx);
@@ -239,6 +298,8 @@ QHash<int, QByteArray> adb::roleNames() const
 	        {RoleModel, "model"},
 	        {RoleProduct, "product"},
 	        {RoleDevice, "device"},
+	        {RoleIsNetwork, "isNetwork"},
+	        {RoleWivrnVersion, "wivrnVersion"},
 	};
 }
 
@@ -283,6 +344,12 @@ QVariant adb::data(const QModelIndex & index, int role) const
 
 		case RoleIsWivrnInstalled:
 			return m_android_devices.at(index.row()).is_wivrn_installed;
+
+		case RoleIsNetwork:
+			return m_android_devices.at(index.row()).is_network;
+
+		case RoleWivrnVersion:
+			return m_android_devices.at(index.row()).wivrn_version;
 
 		default:
 			return {};
