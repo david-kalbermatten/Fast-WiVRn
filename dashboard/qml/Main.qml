@@ -175,6 +175,8 @@ Kirigami.ApplicationWindow {
         if (DashboardSettings.last_run_version != ApkInstaller.currentVersion) {
             DashboardSettings.last_run_version = ApkInstaller.currentVersion;
         }
+
+        ApkInstaller.checkForUpdate();
     }
 
     pageStack.globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.NoNavigationButtons
@@ -187,6 +189,27 @@ Kirigami.ApplicationWindow {
             Repeater{
                 model: ObjectModel {
                     id: messages
+
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        text: i18n("Fast WiVRn %1 is available (installed %2)", ApkInstaller.updateLatestVersion, ApkInstaller.currentVersion)
+                        type: Kirigami.MessageType.Information
+                        visible: ApkInstaller.updateAvailable
+                        actions: [
+                            Kirigami.Action {
+                                text: i18n("Release page")
+                                onTriggered: Qt.openUrlExternally("https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v" + ApkInstaller.updateLatestVersion)
+                            },
+                            Kirigami.Action {
+                                text: i18n("Install the app")
+                                onTriggered: root.pageStack.push(Qt.createComponent("ApkInstallPage.qml").createObject())
+                            },
+                            Kirigami.Action {
+                                text: i18n("Dismiss")
+                                onTriggered: ApkInstaller.dismissUpdate()
+                            }
+                        ]
+                    }
 
                     Kirigami.InlineMessage {
                         Layout.fillWidth: true

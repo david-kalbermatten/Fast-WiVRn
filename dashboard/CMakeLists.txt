@@ -84,6 +84,7 @@ target_link_libraries(wivrn-dashboard
     KF6::I18nQml
     KF6::IconThemes
     KF6::Kirigami
+    KF6::Notifications
     QCoro::Core
     QCoro::Network
     QCoro::Qml

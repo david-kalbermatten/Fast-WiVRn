@@ -42,6 +42,8 @@ class apk_installer : public QObject
 
 	QUrl m_apkUrl;
 	QString m_latestVersion;
+	bool m_updateAvailable = false;
+	QString m_updateLatestVersion;
 
 public:
 	apk_installer();
@@ -103,10 +105,32 @@ public:
 	// True when the given installed version is older than the latest release
 	Q_INVOKABLE bool isUpdateAvailable(const QString & installedVersion) const;
 
+	// Result of the launch-time update check; only set on tagged builds
+	Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateAvailableChanged)
+	Q_PROPERTY(QString updateLatestVersion READ updateLatestVersion NOTIFY updateLatestVersionChanged)
+	bool updateAvailable() const
+	{
+		return m_updateAvailable;
+	}
+
+	QString updateLatestVersion() const
+	{
+		return m_updateLatestVersion;
+	}
+
 	Q_INVOKABLE QCoro::QmlTask refreshLatestVersion()
 	{
 		return doRefreshLatestVersion();
 	}
+
+	// Fetches the latest release tag and compares it to the installed version;
+	// shows a desktop notification once per version and enables the banner
+	Q_INVOKABLE QCoro::QmlTask checkForUpdate()
+	{
+		return doCheckForUpdate();
+	}
+
+	Q_INVOKABLE void dismissUpdate();
 
 	Q_INVOKABLE QCoro::QmlTask installApk(QString serial)
 	{
@@ -117,10 +141,13 @@ public:
 
 private:
 	QCoro::Task<> doRefreshLatestVersion();
+	QCoro::Task<> doCheckForUpdate();
 	QCoro::Task<> doInstallApk(QString serial);
 
 Q_SIGNALS:
 	void latestVersionChanged(QString);
+	void updateAvailableChanged(bool);
+	void updateLatestVersionChanged(QString);
 	void filePathChanged(QString);
 	void bytesReceivedChanged(double);
 	void bytesTotalChanged(double);

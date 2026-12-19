@@ -21,11 +21,42 @@
 #include "version.h"
 #include "version_compare.h"
 #include <KLocalization>
+#include <KNotification>
 #include <QCoroNetworkReply>
 #include <QCoroProcess>
+#include <QDesktopServices>
+#include <QSettings>
 #include <nlohmann/json.hpp>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+// GitHub API endpoint with the latest release metadata
+const QUrl latest_release_api_url{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest"};
+
+// Parses a GitHub API reply. A rate-limited or error body must not crash the
+// process, so malformed or non-object JSON yields an empty object and the
+// callers fail closed on the missing fields.
+nlohmann::json parse_reply(QNetworkReply & reply, const QUrl & url)
+{
+	try
+	{
+		auto json = nlohmann::json::parse(reply.readAll());
+		if (not json.is_object())
+		{
+			qWarning() << "Unexpected reply from" << url.toString();
+			return {};
+		}
+		return json;
+	}
+	catch (nlohmann::json::exception & e)
+	{
+		qWarning() << "Cannot parse reply from" << url.toString() << ":" << e.what();
+		return {};
+	}
+}
+} // namespace
 
 apk_installer::apk_installer()
 {
@@ -57,21 +88,24 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	busyChanged(m_busy = true);
 	latestVersionChanged(m_latestVersion = "");
 
-	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{QUrl{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest"}})};
+	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{latest_release_api_url})};
 
 	if (auto error = reply->error(); error != QNetworkReply::NetworkError::NoError)
 	{
-		qWarning() << "Cannot get version information from https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest:" << error;
+		qWarning() << "Cannot get version information from" << latest_release_api_url.toString() << ":" << error;
 	}
 	else
 	{
-		auto json = nlohmann::json::parse(reply->readAll());
-		m_latestVersion = QString::fromStdString(json["tag_name"]);
-		if (m_latestVersion.startsWith('v'))
-			m_latestVersion = m_latestVersion.mid(1);
+		auto json = parse_reply(*reply, latest_release_api_url);
+		if (json.contains("tag_name") and json["tag_name"].is_string())
+		{
+			m_latestVersion = QString::fromStdString(json["tag_name"]);
+			if (m_latestVersion.startsWith('v'))
+				m_latestVersion = m_latestVersion.mid(1);
 
-		latestVersionChanged(m_latestVersion);
-		qDebug() << "Latest version is" << m_latestVersion;
+			latestVersionChanged(m_latestVersion);
+			qDebug() << "Latest version is" << m_latestVersion;
+		}
 
 		qDebug() << "Getting release metadata";
 	}
@@ -80,7 +114,7 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	if (isTagged())
 		metadata_url = QString{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/tags/"} + wivrn::git_commit;
 	else
-		metadata_url = QString{"https://api.github.com/repos/david-kalbermatten/Fast-WiVRn/releases/latest"};
+		metadata_url = latest_release_api_url;
 
 	reply.reset(co_await manager.get(QNetworkRequest{metadata_url}));
 
@@ -90,15 +124,21 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	}
 	else
 	{
-		auto json = nlohmann::json::parse(reply->readAll());
-		for (auto & i: json["assets"])
+		auto json = parse_reply(*reply, metadata_url);
+		if (json.contains("assets") and json["assets"].is_array())
 		{
-			std::string name = i["name"];
-
-			if (name.ends_with("-release.apk"))
+			for (auto & i: json["assets"])
 			{
-				m_apkUrl = QString::fromStdString(i["browser_download_url"]);
-				break;
+				if (not i.is_object() or not i.contains("name") or not i["name"].is_string() or not i.contains("browser_download_url") or not i["browser_download_url"].is_string())
+					continue;
+
+				std::string name = i["name"];
+
+				if (name.ends_with("-release.apk"))
+				{
+					m_apkUrl = QString::fromStdString(i["browser_download_url"]);
+					break;
+				}
 			}
 		}
 	}
@@ -115,6 +155,65 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	}
 
 	busyChanged(m_busy = false);
+}
+
+QCoro::Task<> apk_installer::doCheckForUpdate()
+{
+	// Dev builds and empty versions have nothing meaningful to compare
+	if (not isTagged() or currentVersion().isEmpty())
+		co_return;
+
+	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{latest_release_api_url})};
+
+	if (auto error = reply->error(); error != QNetworkReply::NoError)
+	{
+		// Offline or rate limited: the banner is a nicety, skip quietly
+		qWarning() << "Cannot check for updates from" << latest_release_api_url.toString() << ":" << error;
+		co_return;
+	}
+
+	auto json = parse_reply(*reply, latest_release_api_url);
+	if (not json.contains("tag_name") or not json["tag_name"].is_string())
+		co_return;
+
+	QString latest = QString::fromStdString(json["tag_name"]);
+	if (latest.startsWith('v'))
+		latest = latest.mid(1);
+
+	if (latest.isEmpty() or wivrn::compare_versions(currentVersion().toStdString(), latest.toStdString()) >= 0)
+		co_return;
+
+	qDebug() << "Update available:" << latest << "(installed" << currentVersion() << ")";
+	updateLatestVersionChanged(m_updateLatestVersion = latest);
+
+	const QUrl release_url{QString{"https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v"} + latest};
+
+	// Desktop notification, at most once per version across launches
+	QSettings settings;
+	if (settings.value("update_notified_version").toString() != latest)
+	{
+		auto * notification = new KNotification(QStringLiteral("update-available"));
+		notification->setTitle(i18n("Fast WiVRn update available"));
+		notification->setText(i18n("%1 is out, you have %2", latest, currentVersion()));
+		notification->setIconName(QStringLiteral("software-update-available-symbolic"));
+		auto * action = notification->addAction(i18n("Release page"));
+		connect(action, &KNotificationAction::activated, this, [release_url] {
+			QDesktopServices::openUrl(release_url);
+		});
+		notification->sendEvent();
+		settings.setValue("update_notified_version", latest);
+	}
+
+	// Keep the banner hidden when this version was dismissed before
+	if (settings.value("update_dismissed_version").toString() != latest)
+		updateAvailableChanged(m_updateAvailable = true);
+}
+
+void apk_installer::dismissUpdate()
+{
+	QSettings settings;
+	settings.setValue("update_dismissed_version", m_updateLatestVersion);
+	updateAvailableChanged(m_updateAvailable = false);
 }
 
 QCoro::Task<> apk_installer::doInstallApk(QString serial)
