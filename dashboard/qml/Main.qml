@@ -212,7 +212,7 @@ Kirigami.ApplicationWindow {
         function onServerError(info) {
             console.log(info.where);
             console.log(info.message);
-            messages.append(error_template.createObject(
+            messages.insert(0, error_template.createObject(
                 null,
                 {
                     where: info.where,
