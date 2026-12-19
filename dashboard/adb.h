@@ -72,6 +72,7 @@ public:
 
 	Q_INVOKABLE QCoro::QmlTask startUsbConnection(QString serial, QString pin);
 	Q_INVOKABLE QCoro::QmlTask checkIfWivrnIsInstalled(QString serial);
+	Q_INVOKABLE QCoro::QmlTask connectNetwork();
 
 	int rowCount(const QModelIndex & parent) const override
 	{
@@ -93,6 +94,7 @@ private:
 	QCoro::Task<> add_device(QString serial);
 	QCoro::Task<> doStartUsbConnection(QString serial, QString pin);
 	QCoro::Task<> tryConnectCachedDevice();
+	QCoro::Task<> doConnectNetwork();
 
 	// network adb retry state
 	std::chrono::steady_clock::time_point m_last_network_try{};
