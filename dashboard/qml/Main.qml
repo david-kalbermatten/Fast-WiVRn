@@ -154,7 +154,19 @@ Kirigami.ApplicationWindow {
     width: 900
     height: 800
 
-    property bool server_started: WivrnServer.serverStatus == WivrnServer.Started
+    // Plain property updated from onServerStatusChanged and Component.onCompleted:
+    // a bound property without a NOTIFY signal does not reliably wake up its
+    // dependents, which left things like the steam column stuck invisible
+    property bool server_started: false
+
+    // Visibility gate for the steam column. Driven imperatively from
+    // update_steam_gate() because bindings on items inside a subtree that
+    // starts out invisible never re-evaluate again afterwards
+    function update_steam_gate() {
+        const show = server_started && (WivrnServer.steamCommand != "" || SteamEnv.enabled);
+        steam_info.visible = show;
+        steam_column.visible = show;
+    }
     property bool json_loaded: false
     property bool prev_headset_connected: false
     property date now: new Date()
@@ -169,6 +181,20 @@ Kirigami.ApplicationWindow {
         running: true
         repeat: true
         onTriggered: root.now = new Date();
+    }
+
+    Connections {
+        target: WivrnServer
+        function onSteamCommandChanged() {
+            root.update_steam_gate()
+        }
+    }
+
+    Connections {
+        target: SteamEnv
+        function onStateChanged() {
+            root.update_steam_gate()
+        }
     }
 
     function fuzzy_relative_date(then) {
@@ -188,6 +214,8 @@ Kirigami.ApplicationWindow {
         target: WivrnServer
         function onServerStatusChanged(value) {
             var started = value == WivrnServer.Started;
+            root.server_started = started;
+            root.update_steam_gate();
 
             // Only set the switch value if it has changed, to avoid loops
             if (switch_running.checked != started)
@@ -239,6 +267,9 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        root.server_started = (WivrnServer.serverStatus == WivrnServer.Started);
+        root.update_steam_gate();
+
         if (WivrnServer.serverStatus == WivrnServer.Stopped)
             WivrnServer.start_server();
 
@@ -575,7 +606,6 @@ Kirigami.ApplicationWindow {
                     id: steam_column
                     Layout.alignment: Qt.AlignTop
                     Layout.horizontalStretchFactor: 1
-                    visible: steam_info.visible
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
@@ -588,7 +618,6 @@ Kirigami.ApplicationWindow {
                     SteamLaunchOptions {
                         id: steam_info
                         Layout.fillWidth: true
-                        visible: root.server_started && (WivrnServer.steamCommand != "" || SteamEnv.enabled)
                     }
                 }
             }
