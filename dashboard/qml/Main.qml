@@ -483,7 +483,8 @@ Kirigami.ApplicationWindow {
                         Kirigami.FormLayout {
                             id: main_form
                             Layout.alignment: Qt.AlignTop
-                            Layout.horizontalStretchFactor: 0
+                            Layout.fillWidth: true
+                            Layout.horizontalStretchFactor: 1
 
                             Kirigami.Heading {
                                 text: i18n("Server status")
@@ -585,6 +586,12 @@ Kirigami.ApplicationWindow {
                                 text: i18n("No headset is connected or your headset is not in developer mode");
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
+                                // Cap the width hint: Kirigami.FormLayout leaves
+                                // its wide mode when the form is narrower than the
+                                // sum of its column hints, and the unwrapped
+                                // width of this message is huge. Without the cap
+                                // it stacks every label above its control.
+                                Layout.preferredWidth: 400
                             }
                         }
                     }
