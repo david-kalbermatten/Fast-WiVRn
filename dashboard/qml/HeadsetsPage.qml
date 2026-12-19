@@ -110,6 +110,30 @@ Kirigami.ScrollablePage {
                     text: headset.hasLastConnection ? headsets.fuzzy_relative_date(headset.lastConnection) : ""
                 }
 
+                RowLayout {
+                    Layout.column: 0
+                    Layout.row: 2
+                    Layout.columnSpan: 3
+                    visible: WivrnServer.headsetAddress != ""
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Controls.Label {
+                        wrapMode: Text.WordWrap
+                        text: i18n("Last known address: %1", WivrnServer.headsetAddress)
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    Controls.Button {
+                        text: i18nc("adb connect button", "Connect (ADB)")
+                        icon.name: "network-wired-symbolic"
+                        visible: Adb.adbInstalled
+                        onClicked: Adb.connectNetwork()
+                    }
+                }
+
                 Controls.Button {
                     Layout.column: 1
                     Layout.rowSpan: 2

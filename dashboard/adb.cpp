@@ -150,6 +150,18 @@ QCoro::Task<> adb::on_poll_devices_timeout()
 // END
 
 // BEGIN Network connect
+QCoro::QmlTask adb::connectNetwork()
+{
+	return doConnectNetwork();
+}
+
+QCoro::Task<> adb::doConnectNetwork()
+{
+	// Manual trigger for the retry the polling chain does on its own:
+	// connect adb to the cached headset address right now.
+	co_await tryConnectCachedDevice();
+}
+
 QCoro::Task<> adb::tryConnectCachedDevice()
 {
 	if (m_network_connect_in_flight)

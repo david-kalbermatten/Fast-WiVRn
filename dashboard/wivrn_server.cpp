@@ -62,6 +62,11 @@ wivrn_server::wivrn_server(QObject * parent) :
 		m_serverStatus = Status::Starting;
 		on_server_dbus_registered();
 	}
+
+	// Show the last known headset address right away instead of waiting for
+	// the next connection to report it over dbus.
+	QSettings settings;
+	m_headsetAddress = settings.value("last_headset_ip").toString();
 }
 
 wivrn_server::~wivrn_server()
