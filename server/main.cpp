@@ -243,6 +243,7 @@ std::optional<sleep_inhibitor> inhibitor;
 gboolean headset_connected(gint fd, GIOCondition condition, gpointer user_data);
 void stop_listening();
 void on_headset_info_packet(const wivrn::from_headset::headset_info_packet & info);
+void set_headset_address_property(const std::string & address);
 void expose_known_keys_on_dbus();
 void set_encryption_state(wivrn_connection::encryption_state new_enc_state);
 
@@ -427,6 +428,7 @@ void update_fsm()
 				start_listening();
 				start_publishing();
 				wivrn_server_set_headset_connected(dbus_server, false);
+				set_headset_address_property("");
 				return G_SOURCE_REMOVE; }, 0);
 		}
 	}
@@ -538,6 +540,7 @@ gboolean control_received(gint fd, GIOCondition condition, gpointer user_data)
 			                   on_headset_info_packet(info);
 			                   inhibitor.emplace();
 			                   wivrn_server_set_headset_connected(dbus_server, true);
+			                   set_headset_address_property(connection ? connection->get_peer_address() : "");
 		                   },
 		                   [&](const wivrn::from_headset::settings_changed & settings) {
 			                   wivrn_server_set_preferred_refresh_rate(dbus_server, settings.preferred_refresh_rate);
@@ -566,6 +569,7 @@ gboolean control_received(gint fd, GIOCondition condition, gpointer user_data)
 			                   start_publishing();
 			                   inhibitor.reset();
 			                   wivrn_server_set_headset_connected(dbus_server, false);
+			                   set_headset_address_property("");
 			                   wivrn_server_set_client_tab(dbus_server, "");
 		                   },
 		                   [&](const wivrn::from_headset::stream_tab_changed & event) {
@@ -838,6 +842,14 @@ void on_headset_info_packet(const wivrn::from_headset::headset_info_packet & inf
 	codecs.push_back(nullptr);
 	wivrn_server_set_supported_codecs(dbus_server, codecs.data());
 	wivrn_server_set_system_name(dbus_server, info.system_name.c_str());
+}
+
+void set_headset_address_property(const std::string & address)
+{
+	// The dashboard caches this address to reconnect adb over the network.
+	// Loopback means a USB reverse tunnel, not an address usable by adb.
+	const bool usable = not address.starts_with("127.") and address != "::1";
+	wivrn_server_set_headset_address(dbus_server, usable ? address.c_str() : "");
 }
 
 void on_name_acquired(GDBusConnection * connection, const gchar * name, gpointer user_data)

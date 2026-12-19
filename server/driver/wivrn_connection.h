@@ -57,6 +57,10 @@ private:
 
 	from_headset::headset_info_packet info_packet;
 
+	// peer address of the control connection in a form usable by adb connect,
+	// empty when unavailable; the dashboard caches it for network adb
+	std::string peer_address;
+
 	void init(std::stop_token stop_token, std::function<void()> tick = []() {});
 
 public:
@@ -116,6 +120,11 @@ public:
 	const from_headset::headset_info_packet & info()
 	{
 		return info_packet;
+	}
+
+	const std::string & get_peer_address() const
+	{
+		return peer_address;
 	}
 
 	template <typename T>

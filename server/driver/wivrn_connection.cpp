@@ -84,6 +84,18 @@ void wivrn::wivrn_connection::init(std::stop_token stop_token, std::function<voi
 		throw std::system_error(errno, std::system_category(), "Cannot get client address");
 	}
 
+	// Store the peer address so the dashboard can cache it for network adb.
+	// IPv4 peers arrive as IPv4-mapped IPv6 addresses; strip the prefix so
+	// the result is a plain dotted quad usable by adb connect.
+	char address_buffer[INET6_ADDRSTRLEN] = {0};
+	if (inet_ntop(AF_INET6, &client_address.sin6_addr, address_buffer, sizeof(address_buffer)) != nullptr)
+	{
+		peer_address = address_buffer;
+		const std::string mapped_prefix = "::ffff:";
+		if (peer_address.starts_with(mapped_prefix))
+			peer_address.erase(0, mapped_prefix.size());
+	}
+
 	if (configuration().tcp_only)
 	{
 		port = -1;
