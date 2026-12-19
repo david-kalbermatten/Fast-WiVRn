@@ -124,6 +124,76 @@ Kirigami.ScrollablePage {
             }
 
             Kirigami.Heading {
+                text: i18n("Audio devices")
+                level: 1
+                type: Kirigami.Heading.Type.Primary
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: i18n("Recording device:")
+                Controls.ComboBox {
+                    id: audio_recording_combo
+                    model: [
+                        { label: i18n("Disabled"), device: "disabled" },
+                        { label: i18n("Headset"), device: "headset" }
+                    ].concat(Settings.audioRecordingDevices)
+                    textRole: "label"
+                    onActivated: index => { Settings.audioRecordingDevice = model[index].device }
+                    function syncToStored() {
+                        var i = model.findIndex(item => item.device == Settings.audioRecordingDevice)
+                        if (i > -1)
+                            currentIndex = i
+                    }
+                    Connections {
+                        target: Settings
+                        function onAudioRecordingDeviceChanged() {
+                            audio_recording_combo.syncToStored()
+                        }
+                        function onAudioRecordingDevicesChanged() {
+                            audio_recording_combo.syncToStored()
+                        }
+                    }
+                }
+                Kirigami.ContextualHelpButton {
+                    toolTipText: i18n("The device that becomes the default for the microphone while the headset is connected; the previous default is restored on disconnect")
+                }
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: i18n("Playback device:")
+                Controls.ComboBox {
+                    id: audio_playback_combo
+                    model: [
+                        { label: i18n("Disabled"), device: "disabled" },
+                        { label: i18n("Headset"), device: "headset" }
+                    ].concat(Settings.audioPlaybackDevices)
+                    textRole: "label"
+                    onActivated: index => { Settings.audioPlaybackDevice = model[index].device }
+                    function syncToStored() {
+                        var i = model.findIndex(item => item.device == Settings.audioPlaybackDevice)
+                        if (i > -1)
+                            currentIndex = i
+                    }
+                    Connections {
+                        target: Settings
+                        function onAudioPlaybackDeviceChanged() {
+                            audio_playback_combo.syncToStored()
+                        }
+                        function onAudioPlaybackDevicesChanged() {
+                            audio_playback_combo.syncToStored()
+                        }
+                    }
+                }
+                Kirigami.ContextualHelpButton {
+                    toolTipText: i18n("The device that becomes the default audio output while the headset is connected; the previous default is restored on disconnect")
+                }
+            }
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+            }
+
+            Kirigami.Heading {
                 text: i18n("Advanced options")
                 level: 1
                 type: Kirigami.Heading.Type.Primary
@@ -370,6 +440,9 @@ Kirigami.ScrollablePage {
         Settings.load(WivrnServer);
         settings.allowUpdates = true;
         settings.load();
+        audio_recording_combo.syncToStored();
+        audio_playback_combo.syncToStored();
+        Settings.refreshAudioDevices();
     }
 
     function save() {

@@ -23,13 +23,17 @@
 #include "utils/flatpak.h"
 #include "wivrn_config.h"
 #include "wivrn_server.h"
+#include <QCoroProcess>
 #include <QList>
 #include <QObject>
+#include <QProcess>
 #include <cassert>
 #include <fcntl.h>
 #include <nlohmann/json.hpp>
 #include <qqmlintegration.h>
 #include <unistd.h>
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -127,6 +131,8 @@ void Settings::emitAllChanged()
 	hidForwardingChanged();
 	portChanged();
 	hostnameChanged();
+	audioRecordingDeviceChanged();
+	audioPlaybackDeviceChanged();
 }
 
 void Settings::load(const wivrn_server * server)
@@ -531,6 +537,29 @@ QString Settings::openvr() const
 	return "";
 }
 
+QString Settings::audioRecordingDevice() const
+{
+	// Audio device auto-switch target for the recording (source) side;
+	// "disabled", "headset" or a PipeWire node name
+	if (auto it = m_jsonSettings.find("audio-recording-device"); it != m_jsonSettings.end())
+	{
+		if (it->is_string())
+			return QString::fromStdString(*it);
+	}
+	return "headset";
+}
+
+QString Settings::audioPlaybackDevice() const
+{
+	// Audio device auto-switch target for the playback (sink) side
+	if (auto it = m_jsonSettings.find("audio-playback-device"); it != m_jsonSettings.end())
+	{
+		if (it->is_string())
+			return QString::fromStdString(*it);
+	}
+	return "headset";
+}
+
 void Settings::set_openvr(const QString & value)
 {
 	auto old = openvr();
@@ -542,6 +571,22 @@ void Settings::set_openvr(const QString & value)
 		m_jsonSettings["openvr-compat-path"] = value.toStdString();
 	if (old != value)
 		openvrChanged();
+}
+
+void Settings::set_audioRecordingDevice(const QString & value)
+{
+	auto old = audioRecordingDevice();
+	m_jsonSettings["audio-recording-device"] = value.toStdString();
+	if (old != value)
+		audioRecordingDeviceChanged();
+}
+
+void Settings::set_audioPlaybackDevice(const QString & value)
+{
+	auto old = audioPlaybackDevice();
+	m_jsonSettings["audio-playback-device"] = value.toStdString();
+	if (old != value)
+		audioPlaybackDeviceChanged();
 }
 
 QList<Settings::video_codec> Settings::allowedCodecs() const
@@ -635,7 +680,101 @@ void Settings::restore_defaults()
 	m_jsonSettings.erase("disable-foveation");
 	m_jsonSettings.erase("pacer-bypass");
 	m_jsonSettings.erase("pacer-fixed-ms");
+	m_jsonSettings.erase("audio-recording-device");
+	m_jsonSettings.erase("audio-playback-device");
 	emitAllChanged();
+}
+
+QCoro::Task<> Settings::doRefreshAudioDevices()
+{
+	// pw-dump is the only tool that exposes node names together with the
+	// descriptions in a single call. Audio devices are Node objects whose
+	// info.props carry media.class, node.name and node.description (the
+	// PipeWire 1.6 layout); the WiVRn nodes are excluded because the
+	// "Headset" option covers them.
+	auto pw_dump = std::make_unique<QProcess>();
+	pw_dump->setProgram("pw-dump");
+	pw_dump->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	auto co_pw_dump = qCoro(*pw_dump);
+
+	co_await co_pw_dump.start();
+	if (not co_await co_pw_dump.waitForFinished(5s))
+	{
+		pw_dump->kill();
+		co_await co_pw_dump.waitForFinished();
+		qWarning() << "pw-dump timed out";
+		co_return;
+	}
+	if (pw_dump->exitStatus() != QProcess::NormalExit or pw_dump->exitCode() != 0)
+	{
+		qWarning() << "pw-dump failed with exit code" << pw_dump->exitCode();
+		co_return;
+	}
+
+	QVariantList recording;
+	QVariantList playback;
+	try
+	{
+		auto json = nlohmann::json::parse(pw_dump->readAllStandardOutput().toStdString());
+		for (auto & element: json)
+		{
+			if (not element.is_object())
+				continue;
+			const auto info_it = element.find("info");
+			if (info_it == element.end() or not info_it->is_object())
+				continue;
+			const auto props_it = info_it->find("props");
+			if (props_it == info_it->end() or not props_it->is_object())
+				continue;
+			const auto & props = *props_it;
+			const auto class_it = props.find("media.class");
+			if (class_it == props.end() or not class_it->is_string())
+				continue;
+			const auto name_it = props.find("node.name");
+			if (name_it == props.end() or not name_it->is_string())
+				continue;
+			const std::string node_name = *name_it;
+			if (node_name == "wivrn.sink" or node_name == "wivrn.source")
+				continue;
+			std::string label = node_name;
+			const auto desc_it = props.find("node.description");
+			if (desc_it != props.end() and desc_it->is_string())
+			{
+				const std::string description = desc_it->get<std::string>();
+				if (not description.empty())
+					label = description;
+			}
+			QVariantMap device;
+			device["label"] = QString::fromStdString(label);
+			device["device"] = QString::fromStdString(node_name);
+			if (*class_it == "Audio/Sink")
+				playback.push_back(device);
+			else if (*class_it == "Audio/Source")
+				recording.push_back(device);
+		}
+	}
+	catch (nlohmann::json::exception & e)
+	{
+		qWarning() << "Cannot parse the pw-dump output:" << e.what();
+		co_return;
+	}
+
+	// Keep a stored device that is currently absent visible in the combos
+	const auto keep_stale = [](const QString & stored, QVariantList & list) {
+		if (stored.isEmpty() or stored == "disabled" or stored == "headset")
+			return;
+		for (const auto & item: list)
+			if (item.toMap().value("device").toString() == stored)
+				return;
+		list.push_back(QVariantMap{{"label", stored}, {"device", stored}});
+	};
+	keep_stale(audioRecordingDevice(), recording);
+	keep_stale(audioPlaybackDevice(), playback);
+
+	m_audioRecordingDevices = recording;
+	m_audioPlaybackDevices = playback;
+	audioRecordingDevicesChanged();
+	audioPlaybackDevicesChanged();
 }
 
 bool Settings::flatpak() const

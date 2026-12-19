@@ -18,11 +18,14 @@
 
 #pragma once
 
+#include <QCoroCore>
+#include <QCoroQmlTask>
 #include <QJSValue>
 #include <QList>
 #include <QObject>
 #include <QPointF>
 #include <QSizeF>
+#include <QVariant>
 #include <nlohmann/json.hpp>
 #include <qqmlintegration.h>
 
@@ -72,6 +75,8 @@ public:
 	Q_PROPERTY(QString hostname READ hostname WRITE set_hostname NOTIFY hostnameChanged)
 	Q_PROPERTY(QString application READ application WRITE set_application NOTIFY applicationChanged)
 	Q_PROPERTY(QString openvr READ openvr WRITE set_openvr NOTIFY openvrChanged)
+	Q_PROPERTY(QString audioRecordingDevice READ audioRecordingDevice WRITE set_audioRecordingDevice NOTIFY audioRecordingDeviceChanged)
+	Q_PROPERTY(QString audioPlaybackDevice READ audioPlaybackDevice WRITE set_audioPlaybackDevice NOTIFY audioPlaybackDeviceChanged)
 
 	Q_PROPERTY(bool hidForwarding READ hidForwarding WRITE set_hidForwarding NOTIFY hidForwardingChanged)
 	Q_PROPERTY(bool debugGui READ debugGui WRITE set_debugGui NOTIFY debugGuiChanged)
@@ -79,6 +84,18 @@ public:
 	Q_PROPERTY(bool lhMaxExtrapolationEnabled READ lhMaxExtrapolationEnabled NOTIFY lhMaxExtrapolationEnabledChanged)
 	Q_PROPERTY(int64_t lhMaxExtrapolation READ lhMaxExtrapolation WRITE set_lhMaxExtrapolation NOTIFY lhMaxExtrapolationChanged)
 	Q_PROPERTY(float lhStickDeadzone READ lhStickDeadzone WRITE set_lhStickDeadzone NOTIFY lhStickDeadzoneChanged)
+
+	Q_PROPERTY(QVariantList audioRecordingDevices READ audioRecordingDevices NOTIFY audioRecordingDevicesChanged)
+	Q_PROPERTY(QVariantList audioPlaybackDevices READ audioPlaybackDevices NOTIFY audioPlaybackDevicesChanged)
+	QVariantList audioRecordingDevices() const
+	{
+		return m_audioRecordingDevices;
+	}
+
+	QVariantList audioPlaybackDevices() const
+	{
+		return m_audioPlaybackDevices;
+	}
 
 	Q_PROPERTY(bool singleStreamSbs READ singleStreamSbs WRITE set_singleStreamSbs NOTIFY singleStreamSbsChanged)
 	Q_PROPERTY(bool rawTracking READ rawTracking WRITE set_rawTracking NOTIFY rawTrackingChanged)
@@ -106,9 +123,14 @@ public:
 	SETTER_GETTER_NOTIFY(int, port)
 	SETTER_GETTER_NOTIFY(QString, hostname)
 	SETTER_GETTER_NOTIFY(QString, openvr)
+	SETTER_GETTER_NOTIFY(QString, audioRecordingDevice)
+	SETTER_GETTER_NOTIFY(QString, audioPlaybackDevice)
 private:
 	nlohmann::json m_jsonSettings = nlohmann::json::object();
 	nlohmann::json m_originalSettings;
+	QVariantList m_audioRecordingDevices;
+	QVariantList m_audioPlaybackDevices;
+	QCoro::Task<> doRefreshAudioDevices();
 	void emitAllChanged();
 
 public:
@@ -118,6 +140,12 @@ public:
 	Q_INVOKABLE void load(const wivrn_server * server);
 	Q_INVOKABLE void save(wivrn_server * server);
 	Q_INVOKABLE void restore_defaults();
+
+	// Enumerates the PipeWire audio devices for the settings combos
+	Q_INVOKABLE QCoro::QmlTask refreshAudioDevices()
+	{
+		return doRefreshAudioDevices();
+	}
 
 	QList<video_codec> allowedCodecs() const;
 	bool can10bit() const;
@@ -135,6 +163,8 @@ public:
 
 Q_SIGNALS:
 	void settingsChanged();
+	void audioRecordingDevicesChanged();
+	void audioPlaybackDevicesChanged();
 };
 
 #undef SETTER_GETTER_NOTIFY
