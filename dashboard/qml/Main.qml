@@ -655,71 +655,84 @@ Kirigami.ApplicationWindow {
                     required property bool hasLastConnection
                     required property date lastConnection
 
+                    function open_rename() {
+                        rename_headset.publicKey = headset.publicKey;
+                        rename_headset.headset_name = headset.name;
+                        rename_headset.open();
+                    }
+
                     contentItem: GridLayout {
                         id: delegate_layout
                         rowSpacing: Kirigami.Units.largeSpacing
                         columnSpacing: Kirigami.Units.largeSpacing
-                        columns: 3
+                        columns: 2
 
-                        Controls.Label {
-                            Layout.fillWidth: true
+                        RowLayout {
                             Layout.column: 0
                             Layout.row: 0
-                            wrapMode: Text.WordWrap
-                            font.pixelSize: 20
-                            text: headset.name
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
+
+                            Controls.Label {
+                                id: label_headset_name
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 20
+                                text: headset.name
+
+                                MouseArea {
+                                    id: name_area
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: headset.open_rename()
+                                }
+                            }
+
+                            Controls.ToolButton {
+                                id: rename_button
+                                icon.name: "edit-symbolic"
+                                ToolTip.text: i18n("Rename")
+                                visible: name_area.hovered || rename_button.hovered
+                                onClicked: headset.open_rename()
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.column: 1
+                            Layout.row: 0
+                            Layout.rowSpan: 3
+                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                            spacing: Kirigami.Units.smallSpacing
+
+                            Controls.Button {
+                                text: i18nc("adb connect button", "Connect (ADB)")
+                                icon.name: "network-wired-symbolic"
+                                visible: Adb.adbInstalled && WivrnServer.headsetAddress != ""
+                                onClicked: Adb.connectNetwork()
+                            }
+
+                            Controls.ToolButton {
+                                id: remove_button
+                                icon.name: "delete-symbolic"
+                                icon.color: remove_button.hovered ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                ToolTip.text: i18n("Remove")
+                                onClicked: WivrnServer.revoke_key(headset.publicKey)
+                            }
                         }
 
                         Controls.Label {
-                            Layout.fillWidth: true
                             Layout.column: 0
                             Layout.row: 1
                             wrapMode: Text.WordWrap
                             text: headset.hasLastConnection ? root.fuzzy_relative_date(headset.lastConnection) : ""
                         }
 
-                        RowLayout {
+                        Controls.Label {
                             Layout.column: 0
                             Layout.row: 2
-                            Layout.columnSpan: 3
+                            wrapMode: Text.WordWrap
                             visible: WivrnServer.headsetAddress != ""
-                            spacing: Kirigami.Units.largeSpacing
-
-                            Controls.Label {
-                                wrapMode: Text.WordWrap
-                                text: i18n("Last known address: %1", WivrnServer.headsetAddress)
-                            }
-
-                            Item {
-                                Layout.fillWidth: true
-                            }
-
-                            Controls.Button {
-                                text: i18nc("adb connect button", "Connect (ADB)")
-                                icon.name: "network-wired-symbolic"
-                                visible: Adb.adbInstalled
-                                onClicked: Adb.connectNetwork()
-                            }
-                        }
-
-                        Controls.Button {
-                            Layout.column: 1
-                            Layout.rowSpan: 2
-                            text: i18n("Rename")
-                            icon.name: "edit-symbolic"
-                            onClicked: {
-                                rename_headset.publicKey = headset.publicKey;
-                                rename_headset.headset_name = headset.name;
-                                rename_headset.open();
-                            }
-                        }
-
-                        Controls.Button {
-                            Layout.column: 2
-                            Layout.rowSpan: 2
-                            text: i18n("Remove")
-                            icon.name: "delete-symbolic"
-                            onClicked: WivrnServer.revoke_key(headset.publicKey)
+                            text: i18n("Last known address: %1", WivrnServer.headsetAddress)
                         }
                     }
                 }
