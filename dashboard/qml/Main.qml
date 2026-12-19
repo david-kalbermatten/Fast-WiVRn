@@ -691,7 +691,7 @@ Kirigami.ApplicationWindow {
                             Controls.ToolButton {
                                 id: rename_button
                                 icon.name: "edit-symbolic"
-                                ToolTip.text: i18n("Rename")
+                                Controls.ToolTip.text: i18n("Rename")
                                 visible: name_area.hovered || rename_button.hovered
                                 onClicked: headset.open_rename()
                             }
@@ -715,7 +715,7 @@ Kirigami.ApplicationWindow {
                                 id: remove_button
                                 icon.name: "delete-symbolic"
                                 icon.color: remove_button.hovered ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                                ToolTip.text: i18n("Remove")
+                                Controls.ToolTip.text: i18n("Remove")
                                 onClicked: WivrnServer.revoke_key(headset.publicKey)
                             }
                         }
