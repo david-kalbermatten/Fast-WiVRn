@@ -15,6 +15,17 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: ApkInstaller.refreshLatestVersion()
 
+    function headsetUpToDate() {
+        if (ApkInstaller.latestVersion == "")
+            return false;
+        // Roles mirror adb::Roles: 258 is RoleIsWivrnInstalled and 264 is RoleWivrnVersion
+        for (var i = 0; i < Adb.rowCount(); i++) {
+            if (Adb.data(Adb.index(i, 0), 258) && Adb.data(Adb.index(i, 0), 264) == ApkInstaller.latestVersion)
+                return true;
+        }
+        return false;
+    }
+
     Kirigami.CardsListView {
         model: ApkInstaller.apkAvailable ? Adb : []
         delegate: DeviceCard {
@@ -41,6 +52,8 @@ Kirigami.ScrollablePage {
             text: {
                 if (ApkInstaller.busy && !ApkInstaller.apkAvailable)
                     return i18n("Checking latest release...");
+                else if (apk_install.headsetUpToDate())
+                    return i18n("The latest APK is already installed");
                 else if (!ApkInstaller.apkAvailable)
                     return i18n("No APK is available for this version");
                 else if (!Adb.adbInstalled)
@@ -49,7 +62,7 @@ Kirigami.ScrollablePage {
                     return i18n("Connect a headset and make sure developer mode is enabled");
             }
             explanation: {
-                if (!ApkInstaller.busy && !ApkInstaller.apkAvailable)
+                if (!ApkInstaller.busy && !ApkInstaller.apkAvailable && !apk_install.headsetUpToDate())
                     return i18n("Follow the instructions in the <a href=\"https://github.com/WiVRn/WiVRn/blob/master/docs/building.md#client-headset\">documentation</a> to build your own client.");
                 else
                     return "";
