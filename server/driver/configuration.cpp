@@ -224,6 +224,12 @@ configuration::configuration()
 		if (auto it = json.find("raw-tracking"); it != json.end())
 			raw_tracking = *it;
 
+		if (auto it = json.find("audio-recording-device"); it != json.end())
+			audio_recording_device = *it;
+
+		if (auto it = json.find("audio-playback-device"); it != json.end())
+			audio_playback_device = *it;
+
 		if (auto it = json.find("port"); it != json.end())
 			port = *it;
 

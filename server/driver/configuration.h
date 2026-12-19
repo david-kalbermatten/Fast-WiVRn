@@ -68,6 +68,11 @@ struct configuration
 	bool pacer_bypass = false;
 	float pacer_fixed_ms = 8.5f;
 	bool raw_tracking = true;
+	// Audio device auto-switch targets while the headset is connected:
+	// "disabled" keeps the current defaults, "headset" selects the WiVRn
+	// devices, anything else is a PipeWire node name selected in the dashboard
+	std::string audio_recording_device = "headset";
+	std::string audio_playback_device = "headset";
 	int port = wivrn::default_port;
 	std::string hostname = wivrn::hostname();
 	service_publication publication = service_publication::avahi;
