@@ -67,6 +67,17 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.8" date="2026-12-18">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.8</url>
+			<description>
+				<ul>
+					<li>Pacer jitter-buffer hysteresis: a clean exit now arms a 75-second cooldown (WIVRN_BUF_COOLDOWN_S in seconds, 0 disables it) during which only a genuine storm of 8 or more early steals or cap-pinned drops in one tick can re-engage the 1-frame buffer, so routine uplink-cap saturation no longer flip-flops the link on and off (a 72-minute tester session showed 18 re-engagements) while real collapses are still absorbed immediately</li>
+					<li>Default bitrate drops from 80 to 50 Mbit/s after a tester session showed 79 Mbit/s saturating the uplink cap in about 87 percent of measurement windows at 2176x1216 SBS 10-bit, and the headset-side stream config (model, native and stream resolution, render scale, foveation, bitrate, target rate) is now logged once per stream on the client and once per connection on the server so tester logs say which configuration produced them; existing client.json files keep their saved bitrate</li>
+					<li>All four encoder backends (NVENC, x264, Vulkan Video, FFmpeg/VAAPI) now skip the reconfigure and the forced IDR frame when the requested bitrate and framerate are identical to the running values, which the tester log showed happening at the same bitrate on every session start; IDR forcing on resume is unaffected</li>
+					<li>Quieter server, client and Monado logs: the refresh-rate request line logs only actual changes instead of every 10-second idle poll, headset disconnects while idle log at info instead of warning, exit status 143 messages after a clean shutdown are suppressed, and the Monado SlimeVR socket probe and OpenXR client-info dump move to debug level, so a typical session log goes from nine warnings and two errors to none</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.7" date="2026-12-17">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.7</url>
 			<description>
