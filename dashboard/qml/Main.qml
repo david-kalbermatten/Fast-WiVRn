@@ -171,11 +171,6 @@ Kirigami.ApplicationWindow {
     property bool prev_headset_connected: false
     property date now: new Date()
 
-    // Stack the status and the steam column once the window gets too narrow
-    // for them side by side; the steam column only needs room when it is
-    // visible at all
-    readonly property bool narrow_columns: width < (steam_column.visible ? 1250 : 900)
-
     Timer {
         interval: 1000
         running: true
@@ -458,10 +453,10 @@ Kirigami.ApplicationWindow {
             }
 
             GridLayout {
-                // Side by side, or stacked into one column once the window
-                // gets too narrow; the layout skips invisible children, so
-                // hiding the steam column also drops its cell
-                columns: root.narrow_columns ? 1 : 3
+                // The status and the steam blocks stack vertically at every
+                // width; the layout skips invisible children, so hiding the
+                // steam column also drops its cell
+                columns: 1
 
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
@@ -636,23 +631,9 @@ Kirigami.ApplicationWindow {
                         }
                     }
                 }
-                Rectangle {
-                    // Vertical divider between the status and the steam column
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    Layout.topMargin: Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: Kirigami.Units.largeSpacing
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    color: Kirigami.Theme.disabledTextColor
-                    opacity: 0.5
-                    visible: steam_column.visible && !root.narrow_columns
-                }
-
                 ColumnLayout {
                     id: steam_column
                     Layout.alignment: Qt.AlignTop
-                    Layout.horizontalStretchFactor: 1
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
