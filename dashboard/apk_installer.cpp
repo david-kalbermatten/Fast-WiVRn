@@ -83,10 +83,11 @@ bool apk_installer::isUpdateAvailable(const QString & installedVersion) const
 QCoro::Task<> apk_installer::doRefreshLatestVersion()
 {
 	assert(not m_busy);
-	m_apkUrl = QUrl{};
 
+	// Keep a previously cached version and APK URL when this refresh fails:
+	// a rate-limited or offline lookup must not turn the install page into
+	// "No APK is available for this version" on a later opening
 	busyChanged(m_busy = true);
-	latestVersionChanged(m_latestVersion = "");
 
 	std::unique_ptr<QNetworkReply> reply{co_await manager.get(QNetworkRequest{latest_release_api_url})};
 
@@ -125,6 +126,7 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 	else
 	{
 		auto json = parse_reply(*reply, metadata_url);
+		bool apk_found = false;
 		if (json.contains("assets") and json["assets"].is_array())
 		{
 			for (auto & i: json["assets"])
@@ -137,10 +139,16 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 				if (name.ends_with("-release.apk"))
 				{
 					m_apkUrl = QString::fromStdString(i["browser_download_url"]);
+					apk_found = true;
 					break;
 				}
 			}
 		}
+
+		// A release without an APK asset supersedes a cached URL from an
+		// older release; a failed lookup keeps the cache instead
+		if (not apk_found)
+			m_apkUrl = QUrl{};
 	}
 
 	if (apkAvailable())
