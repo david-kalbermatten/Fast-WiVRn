@@ -107,12 +107,82 @@ Kirigami.ApplicationWindow {
         onAccepted: Qt.quit()
     }
 
+    Kirigami.PromptDialog {
+        id: rename_headset
+        title: i18n("Rename headset")
+
+        property string publicKey
+        property alias headset_name: text_field.text
+
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18n("Rename")
+                icon.name: "dialog-ok"
+                onTriggered: rename_headset.accept()
+
+                enabled: rename_headset.headset_name != ""
+            },
+            Kirigami.Action {
+                text: i18n("Cancel")
+                icon.name: "dialog-cancel"
+                onTriggered: rename_headset.close()
+            }
+        ]
+        ColumnLayout {
+            Controls.TextField {
+                id: text_field
+                Layout.fillWidth: true
+                placeholderText: i18n("Headset name…")
+            }
+        }
+
+        onAccepted: {
+            WivrnServer.rename_key(rename_headset.publicKey, rename_headset.headset_name);
+            rename_headset.close();
+        }
+
+        Shortcut {
+            sequences: ["Enter", "Return"]
+            onActivated: rename_headset.accept()
+        }
+
+        onAboutToShow: text_field.selectAll()
+    }
+
+
     width: 900
     height: 800
 
     property bool server_started: WivrnServer.serverStatus == WivrnServer.Started
     property bool json_loaded: false
     property bool prev_headset_connected: false
+    property date now: new Date()
+
+    // Stack the status and the steam column once the window gets too narrow
+    // for them side by side; the steam column only needs room when it is
+    // visible at all
+    readonly property bool narrow_columns: width < (steam_column.visible ? 1250 : 900)
+
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        onTriggered: root.now = new Date();
+    }
+
+    function fuzzy_relative_date(then) {
+        var time_difference = (root.now.getTime() - then.getTime()) / 1000;
+
+        if (time_difference < 60)
+            return i18np("Last connection: %1 second ago", "Last connection: %1 seconds ago", Math.round(time_difference));
+        if (time_difference < 3600)
+            return i18np("Last connection: %1 minute ago", "Last connection: %1 minutes ago", Math.round(time_difference / 60));
+        if (time_difference < 86400)
+            return i18np("Last connection: %1 hour ago", "Last connection: %1 hours ago", Math.round(time_difference / 86400));
+
+        return i18np("Last connection: %1 day ago", "Last connection: %1 days ago", Math.round(time_difference / 86400));
+    }
 
     Connections {
         target: WivrnServer
@@ -357,7 +427,10 @@ Kirigami.ApplicationWindow {
             }
 
             GridLayout {
-                columns: 3
+                // Side by side, or stacked into one column once the window
+                // gets too narrow; the layout skips invisible children, so
+                // hiding the steam column also drops its cell
+                columns: root.narrow_columns ? 1 : 4
 
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
@@ -365,7 +438,6 @@ Kirigami.ApplicationWindow {
 
                 Image {
                     source: Qt.resolvedUrl("wivrn.svg")
-                    Layout.columnSpan: parent.width < implicitWidth + main_form.implicitWidth ? 3 : 1
                 }
 
                 Kirigami.FormLayout {
@@ -475,30 +547,183 @@ Kirigami.ApplicationWindow {
                         wrapMode: Text.Wrap
                     }
                 }
-                Item {
-                    // spacer item
-                    Layout.fillWidth: true
+                Rectangle {
+                    // Vertical divider between the status and the steam column
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    Layout.bottomMargin: Kirigami.Units.largeSpacing
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.5
+                    visible: steam_column.visible && !root.narrow_columns
+                }
+
+                ColumnLayout {
+                    id: steam_column
+                    Layout.alignment: Qt.AlignTop
                     Layout.horizontalStretchFactor: 1
+                    visible: steam_info.visible
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Kirigami.Heading {
+                        level: 1
+                        type: Kirigami.Heading.Type.Primary
+                        wrapMode: Text.WordWrap
+                        text: i18n("Steam information")
+                    }
+
+                    SteamLaunchOptions {
+                        id: steam_info
+                        Layout.fillWidth: true
+                        visible: root.server_started && (WivrnServer.steamCommand != "" || SteamEnv.enabled)
+                    }
                 }
             }
 
-            Kirigami.Separator {
+            RowLayout {
                 Layout.fillWidth: true
-                visible: steam_info.visible
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.topMargin: 2 * Kirigami.Units.largeSpacing
+
+                Kirigami.Heading {
+                    text: i18n("Headsets")
+                    level: 1
+                    type: Kirigami.Heading.Type.Primary
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                Controls.Button {
+                    text: i18n("Pair a new headset")
+                    icon.name: "list-add-symbolic"
+                    onClicked: WivrnServer.enable_pairing()
+                    enabled: !WivrnServer.pairingEnabled
+                }
             }
 
-            Kirigami.Heading {
-                level: 1
-                type: Kirigami.Heading.Type.Primary
-                wrapMode: Text.WordWrap
-                text: i18n("Steam information")
-                visible: steam_info.visible
-            }
-            SteamLaunchOptions {
-                id: steam_info
-                visible: root.server_started && (WivrnServer.steamCommand != "" || SteamEnv.enabled)
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                text: i18n("Pairing enabled, PIN: %1", WivrnServer.pin)
+                type: Kirigami.MessageType.Information
+                visible: WivrnServer.pairingEnabled && WivrnServer.knownKeys.count > 0
+                actions: [
+                    Kirigami.Action {
+                        text: i18n("Disable pairing")
+                        onTriggered: WivrnServer.disable_pairing()
+                    }
+                ]
             }
 
+            ColumnLayout {
+                id: headset_list
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+
+                Repeater {
+                    model: WivrnServer.knownKeys
+                    delegate: headset_delegate
+                }
+
+                Kirigami.PlaceholderMessage {
+                    Layout.fillWidth: true
+                    visible: WivrnServer.knownKeys.count == 0
+                    text: WivrnServer.pairingEnabled ? i18n("Start the WiVRn app on your headset and use the PIN: %1", WivrnServer.pin) : i18n("Enable pairing to allow your headset to connect to this computer")
+                    helpfulAction: Kirigami.Action {
+                        text: i18n("Enable pairing")
+                        onTriggered: WivrnServer.enable_pairing()
+                        enabled: !WivrnServer.pairingEnabled
+                    }
+                }
+            }
+
+            Component {
+                id: headset_delegate
+                Kirigami.Card {
+                    id: headset
+                    Layout.fillWidth: true
+                    required property string name
+                    required property string publicKey
+                    required property bool hasLastConnection
+                    required property date lastConnection
+
+                    contentItem: GridLayout {
+                        id: delegate_layout
+                        rowSpacing: Kirigami.Units.largeSpacing
+                        columnSpacing: Kirigami.Units.largeSpacing
+                        columns: 3
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            Layout.column: 0
+                            Layout.row: 0
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 20
+                            text: headset.name
+                        }
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            Layout.column: 0
+                            Layout.row: 1
+                            wrapMode: Text.WordWrap
+                            text: headset.hasLastConnection ? root.fuzzy_relative_date(headset.lastConnection) : ""
+                        }
+
+                        RowLayout {
+                            Layout.column: 0
+                            Layout.row: 2
+                            Layout.columnSpan: 3
+                            visible: WivrnServer.headsetAddress != ""
+                            spacing: Kirigami.Units.largeSpacing
+
+                            Controls.Label {
+                                wrapMode: Text.WordWrap
+                                text: i18n("Last known address: %1", WivrnServer.headsetAddress)
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                            }
+
+                            Controls.Button {
+                                text: i18nc("adb connect button", "Connect (ADB)")
+                                icon.name: "network-wired-symbolic"
+                                visible: Adb.adbInstalled
+                                onClicked: Adb.connectNetwork()
+                            }
+                        }
+
+                        Controls.Button {
+                            Layout.column: 1
+                            Layout.rowSpan: 2
+                            text: i18n("Rename")
+                            icon.name: "edit-symbolic"
+                            onClicked: {
+                                rename_headset.publicKey = headset.publicKey;
+                                rename_headset.headset_name = headset.name;
+                                rename_headset.open();
+                            }
+                        }
+
+                        Controls.Button {
+                            Layout.column: 2
+                            Layout.rowSpan: 2
+                            text: i18n("Remove")
+                            icon.name: "delete-symbolic"
+                            onClicked: WivrnServer.revoke_key(headset.publicKey)
+                        }
+                    }
+                }
+            }
             Item {
                 // spacer item
                 Layout.fillHeight: true
@@ -524,12 +749,6 @@ Kirigami.ApplicationWindow {
                         return i18n("ADB is not installed");
                     return "";
                 }
-            },
-            Kirigami.Action {
-                text: i18n("Headsets")
-                icon.name: "item-symbolic"
-                onTriggered: root.pageStack.push(Qt.createComponent("HeadsetsPage.qml").createObject())
-                enabled: root.server_started
             },
             Kirigami.Action {
                 text: i18n("Settings")

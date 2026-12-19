@@ -51,7 +51,6 @@ qt_add_qml_module(wivrn-dashboard
         qml/ApkInstallPage.qml
         qml/DashboardSettings.qml
         qml/SettingsPage.qml
-        qml/HeadsetsPage.qml
         qml/HeadsetStatsPage.qml
         qml/WizardPage.qml
         qml/WizardStep.qml
