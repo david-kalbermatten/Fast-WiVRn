@@ -561,6 +561,7 @@ Kirigami.ApplicationWindow {
                                 }
 
                                 Controls.Button {
+                                    flat: true
                                     text: i18n("Disconnect")
                                     icon.name: "network-disconnect-symbolic"
                                     onClicked: WivrnServer.disconnect_headset()
@@ -596,6 +597,7 @@ Kirigami.ApplicationWindow {
                             }
 
                             Controls.Button {
+                                flat: true
                                 text: i18nc("usb connect button", "Connect (wired)")
                                 onClicked: select_usb_device.connect()
                                 enabled: root.server_started && !WivrnServer.headsetConnected
@@ -631,6 +633,16 @@ Kirigami.ApplicationWindow {
                         }
                     }
                 }
+                Rectangle {
+                    // Subtle separator between the status and the steam block
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.5
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    Layout.bottomMargin: Kirigami.Units.largeSpacing
+                    visible: steam_column.visible
+                }
                 ColumnLayout {
                     id: steam_column
                     Layout.alignment: Qt.AlignTop
@@ -650,11 +662,22 @@ Kirigami.ApplicationWindow {
                 }
             }
 
+            Rectangle {
+                // Subtle separator before the headset list
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Kirigami.Theme.disabledTextColor
+                opacity: 0.5
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.topMargin: Kirigami.Units.largeSpacing
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                Layout.topMargin: 2 * Kirigami.Units.largeSpacing
+                Layout.topMargin: Kirigami.Units.largeSpacing
 
                 Kirigami.Heading {
                     text: i18n("Headsets")
@@ -667,6 +690,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 Controls.Button {
+                    flat: true
                     text: i18n("Pair a new headset")
                     icon.name: "list-add-symbolic"
                     onClicked: WivrnServer.enable_pairing()
