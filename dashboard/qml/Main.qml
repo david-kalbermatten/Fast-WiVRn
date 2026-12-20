@@ -171,11 +171,6 @@ Kirigami.ApplicationWindow {
     property bool prev_headset_connected: false
     property date now: new Date()
 
-    // Stack the status and the steam column once the window gets too narrow
-    // for them side by side; the steam column only needs room when it is
-    // visible at all
-    readonly property bool narrow_columns: width < (steam_column.visible ? 1250 : 900)
-
     Timer {
         interval: 1000
         running: true
@@ -458,143 +453,199 @@ Kirigami.ApplicationWindow {
             }
 
             GridLayout {
-                // Side by side, or stacked into one column once the window
-                // gets too narrow; the layout skips invisible children, so
-                // hiding the steam column also drops its cell
-                columns: root.narrow_columns ? 1 : 4
+                // The status and the steam blocks stack vertically at every
+                // width; the layout skips invisible children, so hiding the
+                // steam column also drops its cell
+                columns: 1
 
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 columnSpacing: 0
 
-                Image {
-                    source: Qt.resolvedUrl("wivrn.svg")
-                }
-
-                Kirigami.FormLayout {
-                    id: main_form
+                ColumnLayout {
+                    id: status_column
                     Layout.alignment: Qt.AlignTop
                     Layout.horizontalStretchFactor: 0
-
-                    Kirigami.Heading {
-                        text: i18n("Server status")
-                        level: 1
-                        type: Kirigami.Heading.Type.Primary
-                    }
-
-                    Controls.Switch {
-                        Kirigami.FormData.label: i18nc("whether the server is running, displayed in front of a checkbox", "Running")
-                        id: switch_running
-
-                        checked: true
-                        onCheckedChanged: {
-                            if (checked && !root.server_started)
-                                WivrnServer.start_server();
-                            else if (!checked && root.server_started)
-                                WivrnServer.stop_server();
-                        }
-                    }
-
+                    spacing: 0
                     RowLayout {
-                        Kirigami.FormData.label: i18nc("whether pairing is enabled, displayed in front of a checkbox", "Pairing")
-                        enabled: root.server_started
-                        Controls.Switch {
-                            id: switch_pairing
-                            onCheckedChanged: {
-                                if (checked && !WivrnServer.pairingEnabled)
-                                    WivrnServer.enable_pairing();
-                                else if (!checked && WivrnServer.pairingEnabled)
-                                    WivrnServer.disable_pairing();
+                        spacing: 0
+
+                        Image {
+                            source: Qt.resolvedUrl("wivrn.svg")
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        GridLayout {
+                            // Plain two-column layout: Kirigami.FormLayout
+                            // centers its content inside a stretched form and
+                            // stacks every label above its control once the
+                            // form gets narrower than the widest unwrapped
+                            // message hint, which is not what a status table
+                            // next to the logo should do
+                            Layout.alignment: Qt.AlignTop
+                            Layout.fillWidth: true
+                            Layout.horizontalStretchFactor: 1
+                            columns: 2
+                            columnSpacing: Kirigami.Units.largeSpacing
+                            rowSpacing: Kirigami.Units.smallSpacing
+
+                            Kirigami.Heading {
+                                text: i18n("Server status")
+                                level: 1
+                                type: Kirigami.Heading.Type.Primary
+                                Layout.columnSpan: 2
+                            }
+
+                            Controls.Label {
+                                text: i18nc("whether the server is running, displayed in front of a checkbox", "Running")
+                                enabled: root.server_started
+                            }
+
+                            Controls.Switch {
+                                id: switch_running
+
+                                checked: true
+                                onCheckedChanged: {
+                                    if (checked && !root.server_started)
+                                        WivrnServer.start_server();
+                                    else if (!checked && root.server_started)
+                                        WivrnServer.stop_server();
+                                }
+                            }
+
+                            Controls.Label {
+                                text: i18nc("whether pairing is enabled, displayed in front of a checkbox", "Pairing")
+                                enabled: root.server_started
+                            }
+
+                            RowLayout {
+                                enabled: root.server_started
+                                spacing: Kirigami.Units.largeSpacing
+
+                                Controls.Switch {
+                                    id: switch_pairing
+                                    onCheckedChanged: {
+                                        if (checked && !WivrnServer.pairingEnabled)
+                                            WivrnServer.enable_pairing();
+                                        else if (!checked && WivrnServer.pairingEnabled)
+                                            WivrnServer.disable_pairing();
+                                    }
+                                }
+
+                                Controls.Label {
+                                    visible: WivrnServer.pairingEnabled
+                                    text: WivrnServer.pin
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.1
+                                }
+                            }
+
+                            Kirigami.Heading {
+                                text: i18n("Headset status")
+                                level: 1
+                                type: Kirigami.Heading.Type.Primary
+                                enabled: root.server_started
+                                Layout.columnSpan: 2
+                            }
+
+                            Controls.Label {
+                                text: i18nc("label for headset name/status under server running switch", "Headset")
+                                enabled: root.server_started
+                            }
+
+                            RowLayout {
+                                enabled: root.server_started
+                                spacing: Kirigami.Units.largeSpacing
+
+                                Controls.Label {
+                                    text: WivrnServer.headsetConnected ? WivrnServer.systemName : i18n("Not connected")
+                                }
+
+                                Controls.Button {
+                                    flat: true
+                                    text: i18n("Disconnect")
+                                    icon.name: "network-disconnect-symbolic"
+                                    onClicked: WivrnServer.disconnect_headset()
+                                    visible: root.server_started && WivrnServer.headsetConnected
+                                }
+                            }
+
+                            // ADB status, including network adb
+                            Controls.Label {
+                                text: i18n("ADB")
+                                enabled: root.server_started
+                                visible: Adb.adbInstalled
+                            }
+
+                            Controls.Label {
+                                enabled: root.server_started
+                                visible: Adb.adbInstalled
+                                Layout.fillWidth: true
+                                text: {
+                                    if (select_usb_device.connected_headset_count == 0)
+                                        return i18n("Not connected");
+                                    return select_usb_device.connected_headset_is_network
+                                        ? i18n("Connected (wireless)")
+                                        : i18n("Connected (USB)");
+                                }
+                            }
+
+                            // USB mode
+                            Controls.Label {
+                                text: i18nc("label for USB status or connect button", "USB")
+                                enabled: root.server_started
+                                visible: Adb.adbInstalled && select_usb_device.connected_headset_usb_count > 0
+                            }
+
+                            Controls.Button {
+                                flat: true
+                                text: i18nc("usb connect button", "Connect (wired)")
+                                onClicked: select_usb_device.connect()
+                                enabled: root.server_started && !WivrnServer.headsetConnected
+                                visible: Adb.adbInstalled && select_usb_device.connected_headset_usb_count > 0
+                            }
+
+                            Controls.Label {
+                                text: i18nc("label for USB status or connect button", "USB")
+                                enabled: root.server_started
+                                visible: !Adb.adbInstalled && !WivrnServer.headsetConnected
+                            }
+
+                            Controls.Label {
+                                text: i18n("ADB is not installed")
+                                enabled: root.server_started
+                                visible: !Adb.adbInstalled && !WivrnServer.headsetConnected
+                                Layout.fillWidth: true
+                            }
+
+                            Controls.Label {
+                                text: i18nc("label for USB status or connect button", "USB")
+                                enabled: root.server_started
+                                visible: Adb.adbInstalled && select_usb_device.connected_headset_count == 0 && !WivrnServer.headsetConnected
+                            }
+
+                            Controls.Label {
+                                text: i18n("No headset is connected or your headset is not in developer mode");
+                                enabled: root.server_started
+                                visible: Adb.adbInstalled && select_usb_device.connected_headset_count == 0 && !WivrnServer.headsetConnected
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
                             }
                         }
-
-                        Controls.Label {
-                            visible: WivrnServer.pairingEnabled 
-                            text: WivrnServer.pin
-                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.1
-                        }
-                    }
-
-                    Kirigami.Heading {
-                        text: i18n("Headset status")
-                        level: 1
-                        type: Kirigami.Heading.Type.Primary
-                        enabled: root.server_started
-                    }
-
-                    RowLayout {
-                        Kirigami.FormData.label: i18nc("label for headset name/status under server running switch", "Headset")
-                        enabled: root.server_started
-                        Controls.Label {
-                            text: WivrnServer.headsetConnected ? WivrnServer.systemName : i18n("Not connected")
-                        }
-
-                        Controls.Button {
-                            text: i18n("Disconnect")
-                            icon.name: "network-disconnect-symbolic"
-                            onClicked: WivrnServer.disconnect_headset()
-                            visible: root.server_started && WivrnServer.headsetConnected
-                        }
-                    }
-
-                    // ADB status, including network adb
-                    RowLayout {
-                        Kirigami.FormData.label: i18n("ADB")
-                        enabled: root.server_started
-                        visible: Adb.adbInstalled
-                        Controls.Label {
-                            text: {
-                                if (select_usb_device.connected_headset_count == 0)
-                                    return i18n("Not connected");
-                                return select_usb_device.connected_headset_is_network
-                                    ? i18n("Connected (wireless)")
-                                    : i18n("Connected (USB)");
-                            }
-                        }
-                    }
-
-                    // USB mode
-                    Controls.Button {
-                        Kirigami.FormData.label: i18nc("label for USB status or connect button", "USB")
-                        text: i18nc("usb connect button", "Connect (wired)")
-                        onClicked: select_usb_device.connect()
-                        enabled: root.server_started && !WivrnServer.headsetConnected
-                        visible: Adb.adbInstalled && select_usb_device.connected_headset_usb_count > 0
-                    }
-
-                    Controls.Label {
-                        Kirigami.FormData.label: i18nc("label for USB status or connect button", "USB")
-                        visible: !Adb.adbInstalled && !WivrnServer.headsetConnected
-                        enabled: root.server_started
-                        text: i18n("ADB is not installed")
-                    }
-
-                    Controls.Label {
-                        Kirigami.FormData.label: i18nc("label for USB status or connect button", "USB")
-                        visible: Adb.adbInstalled && select_usb_device.connected_headset_count == 0 && !WivrnServer.headsetConnected
-                        enabled: root.server_started
-                        text: i18n("No headset is connected or your headset is not in developer mode");
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
                     }
                 }
                 Rectangle {
-                    // Vertical divider between the status and the steam column
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    Layout.topMargin: Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: Kirigami.Units.largeSpacing
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    // Subtle separator between the status and the steam block
+                    Layout.fillWidth: true
+                    implicitHeight: 1
                     color: Kirigami.Theme.disabledTextColor
                     opacity: 0.5
-                    visible: steam_column.visible && !root.narrow_columns
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    Layout.bottomMargin: Kirigami.Units.largeSpacing
+                    visible: steam_column.visible
                 }
-
                 ColumnLayout {
                     id: steam_column
                     Layout.alignment: Qt.AlignTop
-                    Layout.horizontalStretchFactor: 1
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
@@ -611,11 +662,22 @@ Kirigami.ApplicationWindow {
                 }
             }
 
+            Rectangle {
+                // Subtle separator before the headset list
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Kirigami.Theme.disabledTextColor
+                opacity: 0.5
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.topMargin: Kirigami.Units.largeSpacing
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                Layout.topMargin: 2 * Kirigami.Units.largeSpacing
+                Layout.topMargin: Kirigami.Units.largeSpacing
 
                 Kirigami.Heading {
                     text: i18n("Headsets")
@@ -628,6 +690,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 Controls.Button {
+                    flat: true
                     text: i18n("Pair a new headset")
                     icon.name: "list-add-symbolic"
                     onClicked: WivrnServer.enable_pairing()
