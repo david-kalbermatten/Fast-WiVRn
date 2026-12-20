@@ -47,6 +47,7 @@ qt_add_qml_module(wivrn-dashboard
     URI io.github.wivrn.wivrn
     QML_FILES
         qml/Main.qml
+        qml/HomePage.qml
         qml/About.qml
         qml/ApkInstallPage.qml
         qml/DashboardSettings.qml
