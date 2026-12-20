@@ -67,6 +67,17 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.9" date="2026-12-19">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.9</url>
+			<description>
+				<ul>
+					<li>The dashboard reaches the headset over the network now: it remembers the headset address from the streaming connection, retries adb connect with backoff instead of blocking on USB, and the headset cards gain a Connect (ADB) button plus the last known address; the install page offers an Update WiVRn action when the headset is out of date and says so plainly when it is already up to date</li>
+					<li>Audio follows the headset: capture and output switch to the WiVRn stream on connect and restore your devices on disconnect, configurable per side and failing open when the mechanism is unavailable</li>
+					<li>On launch the dashboard checks for a newer release once and notifies (at most once per version) plus a dismissible banner; malformed API replies can no longer crash it</li>
+					<li>The main page uses its width: steam information sits under the status table, the headset list moved onto the main page with reworked cards (icon, connection info, hover rename/remove), new attention messages jump to the top of the banner stack, and the steam section visibility bug that kept it hidden forever is fixed</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.8" date="2026-12-18">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.8</url>
 			<description>
