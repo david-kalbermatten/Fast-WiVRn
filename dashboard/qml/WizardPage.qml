@@ -9,11 +9,8 @@ import org.kde.kirigami as Kirigami
 
 import io.github.wivrn.wivrn
 
-Kirigami.ScrollablePage {
+Item {
     id: wizard
-    title: i18n("Getting started")
-
-    // flickable.interactive: false
 
     Component {
         id: page_component
@@ -464,10 +461,15 @@ Kirigami.ScrollablePage {
         }
     }
 
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
     Kirigami.PageRow {
         id: pageStack
         globalToolBar.style: Kirigami.ApplicationHeaderStyle.Auto
-        anchors.fill: parent
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         focus: true
 
         globalToolBar {
@@ -482,7 +484,7 @@ Kirigami.ScrollablePage {
         initialPage: page_welcome_component.createObject(pageStack)
     }
 
-    footer: Item {
+    Item {
         Layout.fillWidth: true
         implicitHeight: footer_row.implicitHeight + 2 * Kirigami.Units.largeSpacing
 
@@ -515,8 +517,9 @@ Kirigami.ScrollablePage {
             }
         }
     }
+    }
 
     function cancel() {
-        applicationWindow().pageStack.pop();
+        applicationWindow().go_to_tab(0);
     }
 }

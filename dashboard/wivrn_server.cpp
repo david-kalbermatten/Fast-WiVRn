@@ -169,6 +169,10 @@ void wivrn_server::start_server()
 				}
 				if (arg.startsWith(QLatin1String("--desktopfile=")))
 					continue;
+				// Dashboard-only arguments (e.g. the tab selection debug
+				// hook) must not leak into the server's argument parser
+				if (arg.startsWith(QLatin1String("--dashboard-tab")))
+					continue;
 				server_args.push_back(arg);
 			}
 			server_process->start(server_path(), server_args);

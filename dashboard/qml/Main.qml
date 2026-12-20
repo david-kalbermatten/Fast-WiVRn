@@ -212,17 +212,13 @@ Kirigami.ApplicationWindow {
             root.server_started = started;
             root.update_steam_gate();
 
-            // Only set the switch value if it has changed, to avoid loops
-            if (switch_running.checked != started)
-                switch_running.checked = started;
-
             // Set the visible property here because dismissing the message removes the binding
             if (value == WivrnServer.FailedToStart)
                 message_failed_to_start.visible = true;
 
             if (DashboardSettings.first_run && started) {
                 console.log("First run");
-                root.pageStack.push(Qt.createComponent("WizardPage.qml").createObject());
+                root.go_to_tab(1);
                 DashboardSettings.first_run = false;
             }
         }
@@ -279,9 +275,134 @@ Kirigami.ApplicationWindow {
     pageStack.defaultColumnWidth: width // Force non-wide mode
     pageStack.interactive: false // Don't let the back/forward mouse button handle the pagestack
 
-    pageStack.initialPage: Kirigami.ScrollablePage {
+    // The global header is only used for pushed secondary pages; the
+    // tab shell below is the primary navigation
+    pageStack.globalToolBar.style: pageStack.depth > 1 ? Kirigami.ApplicationHeaderStyle.Auto : Kirigami.ApplicationHeaderStyle.None
+
+    function go_to_tab(index) {
+        // The tab bar belongs to the initial page, which does not exist
+        // yet if a server status change arrives during startup
+        if (main_nav != undefined && main_nav != null)
+            main_nav.currentIndex = index;
+    }
+
+    property int hook_tab: -1
+
+    function try_hook_tab() {
+        // Mirror the enabled bindings of the tab buttons: tabs 1-3 are
+        // gated on the server (and tab 2 additionally on adb), the rest
+        // are always interactive. Assigning currentIndex while the target
+        // tab is disabled moves the property, but the TabBar visual only
+        // follows a change made while the tab is enabled, so wait.
+        if (hook_tab < 0)
+            return;
+        var interactive = true;
+        if (hook_tab >= 1 && hook_tab <= 3)
+            interactive = root.server_started;
+        if (hook_tab == 2)
+            interactive = interactive && Adb.adbInstalled;
+        if (!interactive)
+            return;
+        main_nav.currentIndex = hook_tab;
+        hook_tab = -1;
+    }
+
+    pageStack.initialPage: Kirigami.Page {
+        // Debug hook to open a specific tab directly, e.g. for screenshots
+        // or kiosk setups: --dashboard-tab=N
+        Component.onCompleted: {
+            const prefix = "--dashboard-tab=";
+            const arg = Qt.application.arguments.find(item => item.startsWith(prefix));
+            if (arg != undefined) {
+                const tab = parseInt(arg.substring(prefix.length));
+                // The tab shell has exactly six tabs; TabBar has no count
+                // property. Assigning during onCompleted races the TabBar
+                // content initialization, so defer by one event loop cycle.
+                if (tab >= 0 && tab < 6) {
+                    root.hook_tab = tab;
+                    tab_hook_timer.start();
+                }
+            }
+        }
+
+        Timer {
+            id: tab_hook_timer
+            interval: 0
+            repeat: false
+            onTriggered: root.try_hook_tab()
+        }
+
+        // Server-gated tabs stay disabled until the server reports started;
+        // retry the hook then so those tabs can be opened from the command
+        // line as well.
+        Connections {
+            target: root
+            function onServerStartedChanged() {
+                root.try_hook_tab();
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
+            spacing: 0
+
+            Controls.TabBar {
+                id: main_nav
+                Layout.fillWidth: true
+
+                Controls.TabButton {
+                    text: i18n("Home")
+                    icon.name: "user-home-symbolic"
+                }
+
+                Controls.TabButton {
+                    text: i18n("Wizard")
+                    icon.name: "tools-wizard-symbolic"
+                    enabled: root.server_started
+                }
+
+                Controls.TabButton {
+                    text: i18n("Install the app")
+                    icon.name: "install-symbolic"
+                    enabled: root.server_started && Adb.adbInstalled
+                }
+
+                Controls.TabButton {
+                    text: i18n("Settings")
+                    icon.name: "settings-configure-symbolic"
+                    enabled: root.server_started
+                }
+
+                Controls.TabButton {
+                    text: i18n("About")
+                    icon.name: "help-about-symbolic"
+                }
+
+                Controls.TabButton {
+                    text: i18n("Troubleshoot")
+                    icon.name: "help-contents-symbolic"
+                }
+            }
+
+            StackLayout {
+                id: main_tabs
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: main_nav.currentIndex
+
+                Flickable {
+                    id: home_flick
+                    contentWidth: width
+                    contentHeight: home_column.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    // Without clipping, scrolled children paint outside the
+                    // viewport and over the TabBar (a later sibling paints on
+                    // top); translucent theme backgrounds make that visible.
+                    clip: true
+
+                    ColumnLayout {
+                        id: home_column
+                        width: home_flick.width
             Repeater{
                 model: ObjectModel {
                     id: messages
@@ -298,7 +419,7 @@ Kirigami.ApplicationWindow {
                             },
                             Kirigami.Action {
                                 text: i18n("Install the app")
-                                onTriggered: root.pageStack.push(Qt.createComponent("ApkInstallPage.qml").createObject())
+                                onTriggered: root.go_to_tab(2)
                             },
                             Kirigami.Action {
                                 text: i18n("Dismiss")
@@ -504,7 +625,11 @@ Kirigami.ApplicationWindow {
                             Controls.Switch {
                                 id: switch_running
 
-                                checked: true
+                                // Track the real server state instead of
+                                // defaulting to checked: a hard-coded checked
+                                // switch shows the accent color even when the
+                                // server never reached the started state.
+                                checked: root.server_started
                                 onCheckedChanged: {
                                     if (checked && !root.server_started)
                                         WivrnServer.start_server();
@@ -704,7 +829,7 @@ Kirigami.ApplicationWindow {
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 text: i18n("Pairing enabled, PIN: %1", WivrnServer.pin)
                 type: Kirigami.MessageType.Information
-                visible: WivrnServer.pairingEnabled && WivrnServer.knownKeys.count > 0
+                visible: WivrnServer.pairingEnabled && WivrnServer.knownKeys.length > 0
                 actions: [
                     Kirigami.Action {
                         text: i18n("Disable pairing")
@@ -727,7 +852,7 @@ Kirigami.ApplicationWindow {
 
                 Kirigami.PlaceholderMessage {
                     Layout.fillWidth: true
-                    visible: WivrnServer.knownKeys.count == 0
+                    visible: WivrnServer.knownKeys.length == 0
                     text: WivrnServer.pairingEnabled ? i18n("Start the WiVRn app on your headset and use the PIN: %1", WivrnServer.pin) : i18n("Enable pairing to allow your headset to connect to this computer")
                     helpfulAction: Kirigami.Action {
                         text: i18n("Enable pairing")
@@ -839,55 +964,54 @@ Kirigami.ApplicationWindow {
                     }
                 }
             }
-            Item {
-                // spacer item
-                Layout.fillHeight: true
-            }
-        }
-
-        actions: [
-            Kirigami.Action {
-                text: i18n("Wizard")
-                icon.name: "tools-wizard-symbolic"
-                onTriggered: root.pageStack.push(Qt.createComponent("WizardPage.qml").createObject())
-                enabled: root.server_started
-            },
-            Kirigami.Action {
-                text: i18n("Install the app")
-                icon.name: "install-symbolic"
-                onTriggered: root.pageStack.push(Qt.createComponent("ApkInstallPage.qml").createObject())
-                enabled: root.server_started && Adb.adbInstalled
-                tooltip: {
-                    if (!root.server_started)
-                        return "";
-                    if (!Adb.adbInstalled)
-                        return i18n("ADB is not installed");
-                    return "";
+                        }
                 }
-            },
-            Kirigami.Action {
-                text: i18n("Settings")
-                icon.name: "settings-configure-symbolic"
-                onTriggered: root.pageStack.push(Qt.createComponent("SettingsPage.qml").createObject())
-                enabled: root.server_started
-            },
-            Kirigami.Action {
-                text: i18n("About")
-                icon.name: "help-about"
-                onTriggered: root.pageStack.push(Qt.createComponent("About.qml").createObject())
-            },
-            Kirigami.Action {
-                text: i18n("Troubleshoot")
-                icon.name: "help-contents-symbolic"
-                onTriggered: root.pageStack.push(Qt.createComponent("TroubleshootPage.qml").createObject())
-            }
-        ]
 
-        footer: Controls.Label {
-            text: i18n("Version %1", ApkInstaller.currentVersion)
-            horizontalAlignment: Text.AlignHCenter
-            opacity: 0.6
-            padding: Kirigami.Units.smallSpacing
+                // Loaders stay inactive until their tab is opened, so the
+                // pages keep the old push semantics (fresh instance and
+                // fresh settings on open) and no page work runs at startup
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: main_tabs.currentIndex == 1
+                    source: "WizardPage.qml"
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: main_tabs.currentIndex == 2
+                    source: "ApkInstallPage.qml"
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: main_tabs.currentIndex == 3
+                    source: "SettingsPage.qml"
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: main_tabs.currentIndex == 4
+                    source: "About.qml"
+                }
+
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    active: main_tabs.currentIndex == 5
+                    source: "TroubleshootPage.qml"
+                }
+            }
+
+            Controls.Label {
+                text: i18n("Version %1", ApkInstaller.currentVersion)
+                Layout.alignment: Qt.AlignHCenter
+                opacity: 0.6
+                padding: Kirigami.Units.smallSpacing
+            }
         }
     }
 }

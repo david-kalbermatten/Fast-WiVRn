@@ -413,10 +413,6 @@ Kirigami.ScrollablePage {
 
         }
 
-        Item {
-            // spacer item
-            Layout.fillHeight: true
-        }
     }
 
     footer: Controls.DialogButtonBox {
@@ -426,13 +422,13 @@ Kirigami.ScrollablePage {
             settings.save();
             Settings.save(WivrnServer);
 
-            applicationWindow().pageStack.pop();
+            applicationWindow().go_to_tab(0);
         }
         onReset: {
             Settings.restore_defaults();
             settings.load();
         }
-        onRejected: applicationWindow().pageStack.pop()
+        onRejected: applicationWindow().go_to_tab(0)
     }
 
     Component.onCompleted: {
