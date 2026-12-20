@@ -9,6 +9,7 @@ Kirigami.Page {
     property list<Kirigami.Action> actions
 
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+    background: TransparentPageBackground {}
     RowLayout {
         anchors.fill: parent
         ColumnLayout {

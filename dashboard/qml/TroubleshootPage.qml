@@ -11,6 +11,7 @@ Kirigami.ScrollablePage {
     id: page
 
     Kirigami.Theme.colorSet: Kirigami.Theme.View
+    background: TransparentPageBackground {}
 
     Kirigami.CardsLayout {
         maximumColumns: 1
@@ -63,16 +64,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    footer: Controls.DialogButtonBox {
-        standardButtons: Controls.DialogButtonBox.NoButton
-        onAccepted: applicationWindow().pageStack.pop()
-
-        Controls.Button {
-            text: i18nc("go back to the home page", "Back")
-            icon.name: "go-previous"
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
-        }
-    }
 
     actions: [
         Kirigami.Action {

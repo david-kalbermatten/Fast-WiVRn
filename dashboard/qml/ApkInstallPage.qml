@@ -10,6 +10,7 @@ import io.github.wivrn.wivrn
 Kirigami.ScrollablePage {
     id: apk_install
     title: i18n("Install the WiVRn app on your headset")
+    background: TransparentPageBackground {}
 
     flickable.interactive: false
 
@@ -72,16 +73,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    footer: Controls.DialogButtonBox {
-        standardButtons: Controls.DialogButtonBox.NoButton
-        onAccepted: applicationWindow().pageStack.pop()
-
-        Controls.Button {
-            text: i18nc("go back to the home page", "Back")
-            icon.name: "go-previous"
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
-        }
-    }
 
     Shortcut {
         sequences: [StandardKey.Cancel]

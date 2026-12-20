@@ -11,9 +11,96 @@ Kirigami.ApplicationWindow {
     id: root
     title: "Fast WiVRn"
     visible: !Autostart.startMinimized
+    // Clear the window surface to transparent so a translucent theme
+    // background composites over the desktop (as Kvantum-styled widgets
+    // apps do) instead of over an opaque clear color.
+    color: "transparent"
+
+    // Mirror the translucent window background declared by the user's
+    // Kvantum theme: main.cpp exposes it as KvWindowBackground (+ a
+    // validity bool) when the active kvconfig sets translucent_windows.
+    // Qt Quick windows do not go through the Kvantum widget style, so the
+    // theme background is assigned in Component.onCompleted (pages created
+    // afterwards bind it at creation) and bound directly on the initial
+    // page's background, which is created before that assignment runs.
+    // When no translucent Kvantum theme is active everything stays on the
+    // plain theme default.
 
     ConnectUsbDialog {
         id: select_usb_device
+    }
+
+    // Kate-style navigation tabs: no chip background, plain icon+text
+    // content (icon at the text's line height), a highlight underline on
+    // the checked tab, a gray underline on hover and a thin vertical
+    // separator between tabs. The desktop style paints label and icon
+    // into its background item, so both are provided here once the
+    // background is gone.
+    component NavTab: Controls.TabButton {
+        id: navTab
+
+        // The last tab must not paint a trailing separator.
+        property bool lastTab: false
+
+        background: null
+
+        // Size the tab tightly around its content so the separator lands
+        // in the middle of the gap between two tabs, with an equal
+        // margin on either side. The margin is what gives the tabs room
+        // to breathe.
+        implicitWidth: navContent.implicitWidth
+                       + 2 * Kirigami.Units.gridUnit
+
+        contentItem: Item {
+            implicitWidth: navContent.implicitWidth
+            implicitHeight: navContent.implicitHeight
+
+            RowLayout {
+                id: navContent
+                anchors.centerIn: parent
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Icon {
+                    visible: navTab.icon.name != ""
+                    source: navTab.icon.name
+                    implicitWidth: navLabel.implicitHeight
+                    implicitHeight: navLabel.implicitHeight
+                }
+
+                Controls.Label {
+                    id: navLabel
+                    text: navTab.text
+                    color: navTab.enabled ? Kirigami.Theme.textColor
+                                          : Kirigami.Theme.disabledTextColor
+                }
+            }
+        }
+
+        // Underline: highlight color on the checked tab, gray on hover.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 2
+            visible: navTab.checked || navTab.hovered
+            color: navTab.checked ? Kirigami.Theme.highlightColor
+                                  : Kirigami.Theme.disabledTextColor
+        }
+
+        // Thin separator towards the next tab. Symbolic icons carry a
+        // couple of pixels of transparent padding on their left, which
+        // would make the separator look closer to the preceding text
+        // than to the following icon; nudge it right to compensate.
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: -3
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1
+            height: parent.height / 2
+            visible: !navTab.lastTab
+            color: Kirigami.Theme.textColor
+            opacity: 0.2
+        }
     }
 
     SystemTrayIcon {
@@ -258,6 +345,8 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        if (KvWindowBackgroundValid)
+            Kirigami.Theme.backgroundColor = KvWindowBackground;
         root.server_started = (WivrnServer.serverStatus == WivrnServer.Started);
         root.update_steam_gate();
 
@@ -308,6 +397,15 @@ Kirigami.ApplicationWindow {
     }
 
     pageStack.initialPage: Kirigami.Page {
+        // Bind the page background straight to the Kvantum-derived context
+        // property: the Kirigami theme singleton's backgroundColor binding
+        // proved unreliable for reaching the first paint, while a context
+        // property is fixed at load time and needs no notify signal.
+        background: Rectangle {
+            color: KvWindowBackgroundValid ? KvWindowBackground
+                                           : Kirigami.Theme.backgroundColor
+        }
+
         // Debug hook to open a specific tab directly, e.g. for screenshots
         // or kiosk setups: --dashboard-tab=N
         Component.onCompleted: {
@@ -321,6 +419,7 @@ Kirigami.ApplicationWindow {
                 if (tab >= 0 && tab < 6) {
                     root.hook_tab = tab;
                     tab_hook_timer.start();
+                    tab_hook_retry_timer.start();
                 }
             }
         }
@@ -330,6 +429,27 @@ Kirigami.ApplicationWindow {
             interval: 0
             repeat: false
             onTriggered: root.try_hook_tab()
+        }
+
+        // The server-started change signal can fire before the gated tab
+        // buttons are enabled, which loses the race for a one-shot
+        // assignment; poll until the tab switch actually took effect.
+        Timer {
+            id: tab_hook_retry_timer
+            interval: 250
+            repeat: true
+            onTriggered: {
+                if (root.hook_tab < 0) {
+                    stop();
+                    return;
+                }
+                root.try_hook_tab();
+                if (main_nav.currentIndex == root.hook_tab
+                    && main_tabs.currentIndex == root.hook_tab)
+                {
+                    stop();
+                }
+            }
         }
 
         // Server-gated tabs stay disabled until the server reports started;
@@ -350,37 +470,38 @@ Kirigami.ApplicationWindow {
                 id: main_nav
                 Layout.fillWidth: true
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("Home")
                     icon.name: "user-home-symbolic"
                 }
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("Wizard")
                     icon.name: "tools-wizard-symbolic"
                     enabled: root.server_started
                 }
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("Install the app")
                     icon.name: "install-symbolic"
                     enabled: root.server_started && Adb.adbInstalled
                 }
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("Settings")
                     icon.name: "settings-configure-symbolic"
                     enabled: root.server_started
                 }
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("About")
                     icon.name: "help-about-symbolic"
                 }
 
-                Controls.TabButton {
+                NavTab {
                     text: i18n("Troubleshoot")
                     icon.name: "help-contents-symbolic"
+                    lastTab: true
                 }
             }
 
@@ -394,6 +515,7 @@ Kirigami.ApplicationWindow {
                     id: home_flick
                     contentWidth: width
                     contentHeight: home_column.implicitHeight
+                                   + 2 * Kirigami.Units.gridUnit
                     boundsBehavior: Flickable.StopAtBounds
                     // Without clipping, scrolled children paint outside the
                     // viewport and over the TabBar (a later sibling paints on
@@ -402,7 +524,12 @@ Kirigami.ApplicationWindow {
 
                     ColumnLayout {
                         id: home_column
-                        width: home_flick.width
+                        // Match the padding Kirigami pages give their
+                        // content (see org.kde.kirigami Page.qml) so the
+                        // home tab breathes like the other tabs.
+                        x: Kirigami.Units.gridUnit
+                        y: Kirigami.Units.gridUnit
+                        width: home_flick.width - 2 * Kirigami.Units.gridUnit
             Repeater{
                 model: ObjectModel {
                     id: messages
@@ -969,48 +1096,76 @@ Kirigami.ApplicationWindow {
 
                 // Loaders stay inactive until their tab is opened, so the
                 // pages keep the old push semantics (fresh instance and
-                // fresh settings on open) and no page work runs at startup
+                // fresh settings on open) and no page work runs at startup.
+                // The source is bound to active as well: a static source
+                // would instantiate every page at startup, before the
+                // Kvantum-derived theme assignment in onCompleted runs,
+                // and the pages would freeze the pre-assignment color.
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     active: main_tabs.currentIndex == 1
-                    source: "WizardPage.qml"
+                    source: active ? "WizardPage.qml" : ""
                 }
 
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     active: main_tabs.currentIndex == 2
-                    source: "ApkInstallPage.qml"
+                    source: active ? "ApkInstallPage.qml" : ""
                 }
 
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     active: main_tabs.currentIndex == 3
-                    source: "SettingsPage.qml"
+                    source: active ? "SettingsPage.qml" : ""
                 }
 
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     active: main_tabs.currentIndex == 4
-                    source: "About.qml"
+                    source: active ? "About.qml" : ""
                 }
 
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     active: main_tabs.currentIndex == 5
-                    source: "TroubleshootPage.qml"
+                    source: active ? "TroubleshootPage.qml" : ""
                 }
             }
 
-            Controls.Label {
-                text: i18n("Version %1", ApkInstaller.currentVersion)
-                Layout.alignment: Qt.AlignHCenter
-                opacity: 0.6
-                padding: Kirigami.Units.smallSpacing
+            Kirigami.Separator {
+                Layout.fillWidth: true
+            }
+
+            // Thin status bar: live server/headset state on the left, the
+            // version on the right.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+
+                Controls.Label {
+                    text: WivrnServer.serverStatus == WivrnServer.Started
+                        ? (WivrnServer.headsetConnected
+                            ? i18n("Server running, headset connected")
+                            : i18n("Server running, waiting for headset"))
+                        : i18n("Server stopped")
+                    opacity: 0.6
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                Controls.Label {
+                    text: i18n("Version %1", ApkInstaller.currentVersion)
+                    opacity: 0.6
+                }
             }
         }
     }

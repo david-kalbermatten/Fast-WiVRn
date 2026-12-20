@@ -51,7 +51,6 @@ qt_add_qml_module(wivrn-dashboard
         qml/ApkInstallPage.qml
         qml/DashboardSettings.qml
         qml/SettingsPage.qml
-        qml/HeadsetStatsPage.qml
         qml/WizardPage.qml
         qml/WizardStep.qml
         qml/DeviceCard.qml
@@ -61,6 +60,7 @@ qt_add_qml_module(wivrn-dashboard
         qml/SteamLaunchOptions.qml
         qml/TroubleshootPage.qml
         qml/TroubleshootCard.qml
+        qml/TransparentPageBackground.qml
     RESOURCES
         ../images/wivrn.svg
         qml/Discord.svg
@@ -85,6 +85,7 @@ target_link_libraries(wivrn-dashboard
     KF6::IconThemes
     KF6::Kirigami
     KF6::Notifications
+    KF6::WindowSystem
     QCoro::Core
     QCoro::Network
     QCoro::Qml

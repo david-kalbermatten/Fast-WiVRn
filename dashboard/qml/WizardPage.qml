@@ -12,33 +12,6 @@ import io.github.wivrn.wivrn
 Item {
     id: wizard
 
-    Component {
-        id: page_component
-        WizardStep {
-            Rectangle {
-                Layout.fillHeight: true
-                Layout.fillWidth: true
-                color: Qt.rgba(Math.random(), Math.random(), Math.random(), 1)
-            }
-            Component.onDestruction: console.log("page destroyed")
-            actions: [
-                Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    onTriggered: pageStack.pop()
-                },
-                Kirigami.Action {
-                    text: "test"
-                    onTriggered: pageStack.push(page_component.createObject(pageStack))
-                },
-                Kirigami.Action {
-                    text: i18n("Cancel")
-                    onTriggered: wizard.cancel()
-                }
-            ]
-        }
-    }
-
     property bool is_tagged: ApkInstaller.isTagged
     property bool is_latest: ApkInstaller.currentVersion == ApkInstaller.latestVersion
     property bool checking_newer: ApkInstaller.latestVersion == "" && ApkInstaller.isTagged
@@ -71,11 +44,6 @@ Item {
             }
 
             actions: [
-                Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    enabled: false
-                },
                 Kirigami.Action {
                     text: i18n("Next")
                     icon.name: "go-next"
@@ -247,11 +215,6 @@ Item {
 
             actions: [
                 Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    onTriggered: pageStack.goBack()
-                },
-                Kirigami.Action {
                     text: i18n("Next")
                     icon.name: "go-next"
                     onTriggered: pageStack.push(page_startwivrn_component.createObject(pageStack))
@@ -360,11 +323,6 @@ Item {
             }
             actions: [
                 Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    onTriggered: pageStack.goBack()
-                },
-                Kirigami.Action {
                     text: i18n("Skip")
                     // icon.name: "go-next"
                     onTriggered: pageStack.push(page_connection_skipped_component.createObject(pageStack))
@@ -407,11 +365,6 @@ Item {
             }
             actions: [
                 Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    onTriggered: pageStack.goBack()
-                },
-                Kirigami.Action {
                     text: i18n("Next")
                     icon.name: "go-next"
                     enabled: false
@@ -444,11 +397,6 @@ Item {
             }
             actions: [
                 Kirigami.Action {
-                    text: i18n("Back")
-                    icon.name: "go-previous"
-                    onTriggered: pageStack.goBack()
-                },
-                Kirigami.Action {
                     text: i18n("Next")
                     icon.name: "go-next"
                     enabled: false
@@ -467,6 +415,7 @@ Item {
 
     Kirigami.PageRow {
         id: pageStack
+        background: TransparentPageBackground {}
         globalToolBar.style: Kirigami.ApplicationHeaderStyle.Auto
         Layout.fillWidth: true
         Layout.fillHeight: true

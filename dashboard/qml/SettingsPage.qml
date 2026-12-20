@@ -12,6 +12,7 @@ import io.github.wivrn.wivrn
 Kirigami.ScrollablePage {
     id: settings
     title: i18n("Settings")
+    background: TransparentPageBackground {}
 
     flickable.interactive: false // Make sure the Kirigami.ScrollablePage does not eat the vertical mouse dragging events
 
