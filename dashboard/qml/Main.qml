@@ -753,26 +753,38 @@ Kirigami.ApplicationWindow {
                         rename_headset.open();
                     }
 
-                    contentItem: GridLayout {
-                        id: delegate_layout
-                        rowSpacing: Kirigami.Units.largeSpacing
-                        columnSpacing: Kirigami.Units.largeSpacing
-                        columns: 2
+                    // Hovering anywhere on the card reveals the rename
+                    // button; a handler on the card root covers the whole
+                    // delegate, which a MouseArea confined to the name
+                    // label would miss
+                    HoverHandler {
+                        id: card_hover
+                    }
+
+                    contentItem: ColumnLayout {
+                        Layout.margins: Kirigami.Units.largeSpacing
+                        spacing: Kirigami.Units.smallSpacing
 
                         RowLayout {
-                            Layout.column: 0
-                            Layout.row: 0
+                            id: name_row
                             Layout.fillWidth: true
                             spacing: Kirigami.Units.smallSpacing
+
+                            Image {
+                                source: Qt.resolvedUrl("Headset.svg")
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.preferredWidth: 24
+                                Layout.preferredHeight: 24
+                            }
 
                             Controls.Label {
                                 id: label_headset_name
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 20
                                 text: headset.name
+                                Layout.alignment: Qt.AlignVCenter
 
                                 MouseArea {
-                                    id: name_area
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
@@ -784,23 +796,21 @@ Kirigami.ApplicationWindow {
                                 id: rename_button
                                 icon.name: "edit-symbolic"
                                 Controls.ToolTip.text: i18n("Rename")
-                                visible: name_area.hovered || rename_button.hovered
+                                visible: card_hover.hovered || rename_button.hovered
                                 onClicked: headset.open_rename()
+                                Layout.alignment: Qt.AlignVCenter
                             }
-                        }
 
-                        RowLayout {
-                            Layout.column: 1
-                            Layout.row: 0
-                            Layout.rowSpan: 3
-                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
-                            spacing: Kirigami.Units.smallSpacing
+                            Item {
+                                Layout.fillWidth: true
+                            }
 
-                            Controls.Button {
-                                text: i18nc("adb connect button", "Connect (ADB)")
+                            Controls.ToolButton {
                                 icon.name: "network-wired-symbolic"
+                                Controls.ToolTip.text: i18nc("adb connect button", "Connect (ADB)")
                                 visible: Adb.adbInstalled && WivrnServer.headsetAddress != ""
                                 onClicked: Adb.connectNetwork()
+                                Layout.alignment: Qt.AlignVCenter
                             }
 
                             Controls.ToolButton {
@@ -809,20 +819,20 @@ Kirigami.ApplicationWindow {
                                 icon.color: remove_button.hovered ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                                 Controls.ToolTip.text: i18n("Remove")
                                 onClicked: WivrnServer.revoke_key(headset.publicKey)
+                                Layout.alignment: Qt.AlignVCenter
                             }
                         }
 
                         Controls.Label {
-                            Layout.column: 0
-                            Layout.row: 1
-                            wrapMode: Text.WordWrap
+                            Layout.leftMargin: 24 + Kirigami.Units.smallSpacing
+                            wrapMode: Text.Wrap
+                            visible: headset.hasLastConnection
                             text: headset.hasLastConnection ? root.fuzzy_relative_date(headset.lastConnection) : ""
                         }
 
                         Controls.Label {
-                            Layout.column: 0
-                            Layout.row: 2
-                            wrapMode: Text.WordWrap
+                            Layout.leftMargin: 24 + Kirigami.Units.smallSpacing
+                            wrapMode: Text.Wrap
                             visible: WivrnServer.headsetAddress != ""
                             text: i18n("Last known address: %1", WivrnServer.headsetAddress)
                         }

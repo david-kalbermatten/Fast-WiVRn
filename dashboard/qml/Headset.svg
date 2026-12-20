@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Generic symbolic VR headset visor -->
+  <g fill="#c0c6cc">
+    <rect x="1" y="9" width="2.5" height="6" rx="1"/>
+    <rect x="20.5" y="9" width="2.5" height="6" rx="1"/>
+    <path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5.2a2 2 0 0 1-1.6-.8l-.7-.9a.9.9 0 0 0-1.4 0l-.7.9a2 2 0 0 1-1.6.8H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/>
+  </g>
+</svg>

@@ -65,6 +65,7 @@ qt_add_qml_module(wivrn-dashboard
         ../images/wivrn.svg
         qml/Discord.svg
         qml/Github.svg
+        qml/Headset.svg
 )
 
 configure_file(gui_config.h.in gui_config.h)
