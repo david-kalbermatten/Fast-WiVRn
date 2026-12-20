@@ -16,15 +16,12 @@ Kirigami.ApplicationWindow {
     // apps do) instead of over an opaque clear color.
     color: "transparent"
 
-    // Mirror the translucent window background declared by the user's
-    // Kvantum theme: main.cpp exposes it as KvWindowBackground (+ a
-    // validity bool) when the active kvconfig sets translucent_windows.
-    // Qt Quick windows do not go through the Kvantum widget style, so the
-    // theme background is assigned in Component.onCompleted (pages created
-    // afterwards bind it at creation) and bound directly on the initial
-    // page's background, which is created before that assignment runs.
-    // When no translucent Kvantum theme is active everything stays on the
-    // plain theme default.
+    // Window transparency is an explicit setting (DashboardSettings.
+    // translucent_window, toggled in the settings page): when on, the
+    // window background is the palette color at 80 percent opacity (see
+    // window_background) and the theme background is kept in step for the
+    // pages that paint it; the compositor blur hint follows in
+    // WindowEffects. When off everything stays on the plain theme default.
 
     // Kate-style navigation tabs: no chip background, plain icon+text
     // content (icon at the text's line height), a highlight underline on
@@ -203,8 +200,12 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
-        if (KvWindowBackgroundValid)
-            Kirigami.Theme.backgroundColor = KvWindowBackground;
+        // Freeze the true palette color before the theme background is
+        // overwritten for the first time (see opaque_background above).
+        opaque_background = Kirigami.Theme.backgroundColor;
+        background_frozen = true;
+        sync_window_background();
+
         root.server_started = (WivrnServer.serverStatus == WivrnServer.Started);
 
         if (WivrnServer.serverStatus == WivrnServer.Stopped)
@@ -253,14 +254,42 @@ Kirigami.ApplicationWindow {
         hook_tab = -1;
     }
 
+    // Frozen in onCompleted, before anything overwrites the theme
+    // background, so switching transparency off restores the true
+    // palette color instead of the last translucent one.
+    property color opaque_background: Kirigami.Theme.backgroundColor
+    property bool background_frozen: false
+
+    property color window_background: DashboardSettings.translucent_window
+        ? Qt.rgba(opaque_background.r, opaque_background.g, opaque_background.b, 0.8)
+        : opaque_background;
+
+    function sync_window_background() {
+        // Keep every page that paints the theme background in step with
+        // the shell background, and follow the setting with the blur
+        // hint (a no-op until the window exists; see WindowEffects).
+        Kirigami.Theme.backgroundColor = window_background;
+        WindowEffects.apply_transparency(DashboardSettings.translucent_window);
+    }
+
+    onWindow_backgroundChanged: {
+        if (background_frozen)
+            sync_window_background();
+    }
+
+    Connections {
+        target: WindowEffects
+        function onWindowReady() {
+            WindowEffects.apply_transparency(DashboardSettings.translucent_window);
+        }
+    }
+
     pageStack.initialPage: Kirigami.Page {
-        // Bind the page background straight to the Kvantum-derived context
-        // property: the Kirigami theme singleton's backgroundColor binding
-        // proved unreliable for reaching the first paint, while a context
-        // property is fixed at load time and needs no notify signal.
+        // The shell background carries the window transparency (see
+        // window_background above); the tab pages paint transparent on
+        // top of it instead of stacking another translucent layer.
         background: Rectangle {
-            color: KvWindowBackgroundValid ? KvWindowBackground
-                                           : Kirigami.Theme.backgroundColor
+            color: root.window_background
         }
 
         // Debug hook to open a specific tab directly, e.g. for screenshots

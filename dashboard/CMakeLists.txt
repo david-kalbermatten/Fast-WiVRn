@@ -30,6 +30,7 @@ add_executable(wivrn-dashboard
     version_compare.cpp
     firewall.cpp
     vulkan_info.cpp
+    window_effects.cpp
 )
 
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../dbus/io.github.wivrn.Server.xml PROPERTIES INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/wivrn_qdbus_types.h")

@@ -12,5 +12,6 @@ Settings {
 
 	property bool auto_connect_usb: false
 	property bool minimize_to_tray: false
+	property bool translucent_window: false
 }
 

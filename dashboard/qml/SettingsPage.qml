@@ -195,6 +195,20 @@ Kirigami.ScrollablePage {
             }
 
             Kirigami.Heading {
+                text: i18n("Dashboard")
+                level: 1
+                type: Kirigami.Heading.Type.Primary
+            }
+            Controls.CheckBox {
+                id: translucent_window
+                text: i18n("Transparency")
+            }
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+            }
+
+            Kirigami.Heading {
                 text: i18n("Advanced options")
                 level: 1
                 type: Kirigami.Heading.Type.Primary
@@ -454,6 +468,7 @@ Kirigami.ScrollablePage {
         Adb.setPath(adb_custom.checked ? adb_location.text : "adb");
 
         DashboardSettings.show_system_checks = show_system_checks.checked;
+        DashboardSettings.translucent_window = translucent_window.checked;
 
         Settings.debugGui = debug_gui.checked;
         Settings.steamVrLh = steamvr_lh.checked;
@@ -491,6 +506,7 @@ Kirigami.ScrollablePage {
         adb_location.text = DashboardSettings.adb_location;
 
         show_system_checks.checked = DashboardSettings.show_system_checks;
+        translucent_window.checked = DashboardSettings.translucent_window;
     }
 
     Shortcut {
