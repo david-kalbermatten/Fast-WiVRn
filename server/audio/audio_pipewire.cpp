@@ -327,8 +327,10 @@ void apply_default_override(
 			state->previous_source_id = resolve_node_id(ids.source_ids, ids.configured_source_name);
 		}
 
-		// Per-attempt targets: an empty target skips that side, which ends
-		// the retry once both sides are done.
+		// Per-attempt targets: a side is done when its mode is disabled or
+		// its override already landed; an enabled side whose target has not
+		// shown up in wpctl yet keeps the retry going, because wireplumber
+		// registers the device nodes asynchronously.
 		std::string sink_target;
 		std::string source_target;
 		if (sink_mode != audio_mode_disabled)
@@ -340,19 +342,19 @@ void apply_default_override(
 		bool source_done = false;
 		{
 			std::scoped_lock lock(state->mutex);
-			sink_done = sink_target.empty() or state->sink_overridden;
-			source_done = source_target.empty() or state->source_overridden;
+			sink_done = sink_mode == audio_mode_disabled or state->sink_overridden;
+			source_done = source_mode == audio_mode_disabled or state->source_overridden;
 		}
 		if (sink_done and source_done)
 			break;
 
-		if (not sink_done and wpctl_set_default(sink_target))
+		if (not sink_done and not sink_target.empty() and wpctl_set_default(sink_target))
 		{
 			std::scoped_lock lock(state->mutex);
 			state->sink_overridden = true;
 			U_LOG_I("audio: set the default audio output to the configured device (wireplumber id %s)", sink_target.c_str());
 		}
-		if (not source_done and wpctl_set_default(source_target))
+		if (not source_done and not source_target.empty() and wpctl_set_default(source_target))
 		{
 			std::scoped_lock lock(state->mutex);
 			state->source_overridden = true;
@@ -409,14 +411,17 @@ void restore_default_overrides(const std::shared_ptr<default_override_state> & s
 		U_LOG_I("audio: cleared the audio default override, the policy re-selects a device");
 	}
 
-	if (sink_overridden and not previous_sink_id.empty())
+	// clear-default dropped every configured default, including sides this
+	// code never overrode, so a clear must be followed by restoring every
+	// remembered default; without one only the overridden sides need it.
+	if ((need_clear or sink_overridden) and not previous_sink_id.empty())
 	{
 		if (wpctl_set_default(previous_sink_id))
 			U_LOG_I("audio: restored the default audio sink (wireplumber id %s)", previous_sink_id.c_str());
 		else
 			U_LOG_W("audio: could not restore the default audio sink (wireplumber id %s)", previous_sink_id.c_str());
 	}
-	if (source_overridden and not previous_source_id.empty())
+	if ((need_clear or source_overridden) and not previous_source_id.empty())
 	{
 		if (wpctl_set_default(previous_source_id))
 			U_LOG_I("audio: restored the default audio source (wireplumber id %s)", previous_source_id.c_str());
