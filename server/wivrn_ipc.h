@@ -42,6 +42,11 @@ struct headset_connected
 struct headset_disconnected
 {};
 
+struct headset_address
+{
+	std::string address;
+};
+
 struct server_error
 {
 	std::string where;
@@ -55,6 +60,7 @@ using packets = std::variant<
         wivrn::from_headset::stream_tab_changed,
         headset_connected,
         headset_disconnected,
+        headset_address,
         server_error>;
 } // namespace from_monado
 

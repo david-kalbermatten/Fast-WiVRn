@@ -456,6 +456,7 @@ gboolean headset_connected_success(void *)
 	std::cerr << "Client connected" << std::endl;
 
 	expose_known_keys_on_dbus();
+	set_headset_address_property(connection->get_peer_address());
 
 	configuration c;
 	start_server(c);
@@ -540,7 +541,6 @@ gboolean control_received(gint fd, GIOCondition condition, gpointer user_data)
 			                   on_headset_info_packet(info);
 			                   inhibitor.emplace();
 			                   wivrn_server_set_headset_connected(dbus_server, true);
-			                   set_headset_address_property(connection ? connection->get_peer_address() : "");
 		                   },
 		                   [&](const wivrn::from_headset::settings_changed & settings) {
 			                   wivrn_server_set_preferred_refresh_rate(dbus_server, settings.preferred_refresh_rate);
@@ -571,6 +571,10 @@ gboolean control_received(gint fd, GIOCondition condition, gpointer user_data)
 			                   wivrn_server_set_headset_connected(dbus_server, false);
 			                   set_headset_address_property("");
 			                   wivrn_server_set_client_tab(dbus_server, "");
+		                   },
+		                   [&](const from_monado::headset_address & event) {
+			                   set_headset_address_property(event.address);
+			                   expose_known_keys_on_dbus();
 		                   },
 		                   [&](const wivrn::from_headset::stream_tab_changed & event) {
 			                   wivrn_server_set_client_tab(dbus_server, magic_enum::enum_name(event.tab).data());
@@ -930,6 +934,7 @@ void on_name_acquired(GDBusConnection * connection, const gchar * name, gpointer
 	else
 		set_encryption_state(enc_state);
 
+	wivrn_server_set_headset_address(dbus_server, "");
 	wivrn_server_set_client_tab(dbus_server, "");
 }
 

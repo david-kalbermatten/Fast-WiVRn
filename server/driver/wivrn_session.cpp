@@ -1369,6 +1369,7 @@ void wivrn_session::reconnect(std::stop_token stop)
 			headset_info.variant = info.variant;
 
 			log_headset_info();
+			send_to_main(from_monado::headset_address{connection->get_peer_address()});
 
 			break;
 		}
