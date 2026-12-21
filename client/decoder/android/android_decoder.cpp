@@ -616,6 +616,12 @@ double decoder::max_decode_pixels_per_sec(wivrn::video_codec codec)
 				env.ExceptionClear();
 		};
 
+		if (env.PushLocalFrame(32) < 0)
+		{
+			clear_exc();
+			return default_throughput;
+		}
+
 		jclass list_cls = env.FindClass("android/media/MediaCodecList");
 		jclass info_cls = env.FindClass("android/media/MediaCodecInfo");
 		jclass caps_cls = env.FindClass("android/media/MediaCodecInfo$CodecCapabilities");
@@ -625,6 +631,7 @@ double decoder::max_decode_pixels_per_sec(wivrn::video_codec codec)
 		if (not list_cls or not info_cls or not caps_cls or not vcaps_cls or not range_cls or not num_cls)
 		{
 			clear_exc();
+			env.PopLocalFrame(nullptr);
 			return default_throughput;
 		}
 
@@ -771,15 +778,8 @@ double decoder::max_decode_pixels_per_sec(wivrn::video_codec codec)
 			}
 			env.DeleteLocalRef(infos);
 		}
-		if (codec_list)
-			env.DeleteLocalRef(codec_list);
-		env.DeleteLocalRef(list_cls);
-		env.DeleteLocalRef(info_cls);
-		env.DeleteLocalRef(caps_cls);
-		env.DeleteLocalRef(vcaps_cls);
-		env.DeleteLocalRef(range_cls);
-		env.DeleteLocalRef(num_cls);
 		clear_exc();
+		env.PopLocalFrame(nullptr);
 	}
 	catch (...)
 	{
