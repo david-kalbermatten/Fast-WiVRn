@@ -82,4 +82,18 @@ Kirigami.ScrollablePage {
             onTriggered: WivrnServer.open_server_logs()
         }
     ]
+
+    // The tab shell hosts the pages in a StackLayout, so the page-level
+    // actions: list is never rendered by the pageStack machinery. Host it
+    // in a footer toolbar the way Kirigami's own ToolBarPageFooter does:
+    // the wrapper propagates the footer position and the standard toolbar
+    // padding/background to the ActionToolBar.
+    footer: Controls.ToolBar {
+        position: Controls.ToolBar.Footer
+        contentItem: Kirigami.ActionToolBar {
+            actions: page.actions
+            flat: false
+            alignment: Qt.AlignRight
+        }
+    }
 }
