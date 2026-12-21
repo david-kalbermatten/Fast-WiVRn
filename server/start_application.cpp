@@ -128,6 +128,9 @@ void forked_children::start_application(const std::vector<std::string> & args, c
 			        if (not node)
 			        {
 				        std::cerr << "Failed to update child application information" << std::endl;
+				        if (not self->stopping)
+					        display_child_status(status, "Application");
+				        return;
 			        }
 			        if (not self->stopping)
 				        display_child_status(status, "Application");

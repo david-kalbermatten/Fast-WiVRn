@@ -148,7 +148,10 @@ pacer::pacer(uint64_t frame_duration) :
 		        samples.clear();
 		        {
 			        std::unique_lock lock(compute_mutex);
-			        compute_cv.wait(lock);
+			        compute_cv.wait(lock, [&] { return percentile_dirty || t.stop_requested(); });
+			        if (t.stop_requested())
+				        break;
+			        percentile_dirty = false;
 			        for (const auto & time: frame_times_compute)
 			        {
 				        if (time.decoded > time.present)
@@ -343,8 +346,11 @@ pacer::pacer(uint64_t frame_duration) :
 pacer::~pacer()
 {
 	u_var_remove_root(this);
-	worker.request_stop();
-	compute_cv.notify_all();
+	{
+		std::lock_guard lock(compute_mutex);
+		worker.request_stop();
+		compute_cv.notify_all();
+	}
 }
 
 uint64_t pacer::get_frame_duration() const
@@ -355,6 +361,8 @@ uint64_t pacer::get_frame_duration() const
 
 void pacer::set_frame_duration(uint64_t frame_duration_ns)
 {
+	if (frame_duration_ns == 0 or frame_duration_ns > uint64_t(std::numeric_limits<int64_t>::max()))
+		return;
 	std::lock_guard lock(mutex);
 	this->frame_duration_ns = frame_duration_ns;
 	const size_t new_window = get_pacer_window(frame_duration_ns);
@@ -396,7 +404,7 @@ void pacer::predict(
 	                                    ? int64_t(fixed_pipeline_ms.val * U_TIME_1MS_IN_NS)
 	                                    : safe_present_to_decoded_ns;
 
-	if (now + mean_wake_up_to_present_ns + effective_safe_ns > predicted_client_render)
+	if (frame_duration_ns > 0 and now + mean_wake_up_to_present_ns + effective_safe_ns > predicted_client_render)
 		predicted_client_render += frame_duration_ns * ((now + mean_wake_up_to_present_ns + effective_safe_ns - predicted_client_render) / frame_duration_ns);
 
 	out_predicted_display_time_ns = predicted_client_render + mean_render_to_display_ns;
@@ -525,14 +533,18 @@ void pacer::on_feedback(const wivrn::from_headset::feedback & feedback, const cl
 		{
 			std::unique_lock compute_lock(compute_mutex);
 			frame_times_compute = frame_times;
+			percentile_dirty = true;
 			compute_cv.notify_all();
 		}
-		// adjust phase smoothly to avoid frame-boundary jitter
-		auto d = (frame_duration_ns / 2 + offset.from_headset(feedback.blitted) - last_ns) % frame_duration_ns;
-		if (d < 0)
-			d += frame_duration_ns;
-		d -= frame_duration_ns / 2;
-		last_ns += d / 32;
+		if (frame_duration_ns > 0)
+		{
+			// adjust phase smoothly to avoid frame-boundary jitter
+			auto d = (frame_duration_ns / 2 + offset.from_headset(feedback.blitted) - last_ns) % frame_duration_ns;
+			if (d < 0)
+				d += frame_duration_ns;
+			d -= frame_duration_ns / 2;
+			last_ns += d / 32;
+		}
 	}
 
 	if (feedback.displayed and feedback.displayed > feedback.blitted and feedback.displayed < feedback.blitted + 100'000'000)
@@ -558,12 +570,11 @@ void pacer::mark_timing_point(
 			return;
 
 		//! Just after submitting work to the GPU.
-		case COMP_TARGET_TIMING_POINT_SUBMIT_END:
+		case COMP_TARGET_TIMING_POINT_SUBMIT_END: {
+			std::lock_guard lock(mutex);
 			if (when_ns > last_wake_up_ns and when_ns < last_wake_up_ns + 100'000'000)
-			{
-				std::lock_guard lock(mutex);
 				mean_wake_up_to_present_ns = std::lerp(mean_wake_up_to_present_ns, when_ns - last_wake_up_ns, 0.1);
-			}
+		}
 	}
 }
 

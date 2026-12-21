@@ -118,6 +118,7 @@ public:
 	void mark_gpu_done(int64_t frame_id, int64_t when_ns);
 	void latched(int64_t frame_id, int64_t when_ns, int64_t system_frame_id)
 	{
+		std::lock_guard lock(mutex);
 		if (frame_id == last_latched_frame_id)
 			++latch_repeats;
 		else if (last_latched_frame_id >= 0 and frame_id > last_latched_frame_id + 1)
@@ -152,10 +153,10 @@ void app_pacer::predict(int64_t now_ns,
                         int64_t * out_predicted_display_time,
                         int64_t * out_predicted_display_period)
 {
+	std::lock_guard lock(mutex);
 	*out_frame_id = ++frame_id;
 	get_frame(frame_id) = {.frame_id = frame_id};
 
-	// no need to lock, called in same thread as writes
 	const int64_t margin_ns = int64_t(U_TIME_1MS_IN_NS * min_margin_ms.val);
 	const int64_t app_work_ns = cpu_time + gpu_time;
 	auto min_ready = now_ns + app_work_ns + compositor_time;

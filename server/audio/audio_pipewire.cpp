@@ -437,7 +437,15 @@ struct pipewire_device : public audio_device
 
 	std::unique_ptr<pw_main_loop, deleter> pw_loop;
 
+	struct speaker_sample
+	{
+		XrTime timestamp;
+		std::vector<uint8_t> data;
+	};
+
 	std::unique_ptr<pw_stream, deleter> speaker;
+	utils::ring_buffer<speaker_sample, 100> speaker_samples;
+	std::atomic<uint64_t> speaker_seq{0};
 	pw_stream_events speaker_events{
 	        .version = PW_VERSION_STREAM_EVENTS,
 	        .process = &pipewire_device::speaker_process,
@@ -454,6 +462,7 @@ struct pipewire_device : public audio_device
 	        .process = &pipewire_device::mic_process,
 	};
 	std::jthread thread;
+	std::jthread speaker_thread;
 
 	// Default-device override: the helper thread captures the manually
 	// configured wireplumber defaults and overrides them once our nodes are
@@ -469,6 +478,35 @@ struct pipewire_device : public audio_device
 	void pause() override;
 	void resume() override;
 
+	void speaker_worker(std::stop_token stop)
+	{
+		while (not stop.stop_requested())
+		{
+			uint64_t seq = speaker_seq.load(std::memory_order_acquire);
+			bool drained = false;
+			while (auto sample = speaker_samples.read())
+			{
+				drained = true;
+				try
+				{
+					session.send_control(audio_data{
+					        .timestamp = sample->timestamp,
+					        .payload = std::span(sample->data),
+					});
+				}
+				catch (std::exception & e)
+				{
+					U_LOG_D("Failed to send audio data: %s", e.what());
+				}
+			}
+			if (drained)
+				continue;
+			if (stop.stop_requested())
+				break;
+			speaker_seq.wait(seq, std::memory_order_acquire);
+		}
+	}
+
 	~pipewire_device()
 	{
 		// Stop the override helper, then restore the defaults it changed
@@ -480,6 +518,15 @@ struct pipewire_device : public audio_device
 		}
 		restore_default_overrides(override_state);
 		pw_main_loop_quit(pw_loop.get());
+		if (thread.joinable())
+			thread.join();
+		if (speaker_thread.joinable())
+		{
+			speaker_thread.request_stop();
+			speaker_seq.fetch_add(1, std::memory_order_release);
+			speaker_seq.notify_one();
+			speaker_thread.join();
+		}
 	}
 
 	pipewire_device(
@@ -676,6 +723,13 @@ struct pipewire_device : public audio_device
 
 		if (desc.speaker or desc.microphone)
 		{
+			if (desc.speaker)
+			{
+				speaker_thread = std::jthread([this](std::stop_token stop) {
+					speaker_worker(stop);
+				});
+			}
+
 			thread = std::jthread(
 			        [this](std::stop_token) {
 				        pw_main_loop_run(pw_loop.get());
@@ -820,20 +874,27 @@ void pipewire_device::speaker_process(void * self_v)
 
 	const auto & data = buffer->buffer->datas[0];
 	if (not data.data)
+	{
+		pw_stream_queue_buffer(self->speaker.get(), buffer);
 		return;
-
-	try
-	{
-		self->session.send_control(audio_data{
-		        .timestamp = self->session.get_offset().to_headset(os_monotonic_get_ns()),
-		        .payload = std::span(
-		                (uint8_t *)data.data + data.chunk->offset,
-		                data.chunk->size),
-		});
 	}
-	catch (std::exception & e)
+
+	if (data.chunk->size > 0)
 	{
-		U_LOG_D("Failed to send audio data: %s", e.what());
+		const auto * begin = (const uint8_t *)data.data + data.chunk->offset;
+		speaker_sample sample{
+		        .timestamp = self->session.get_offset().to_headset(os_monotonic_get_ns()),
+		        .data = std::vector<uint8_t>(begin, begin + data.chunk->size),
+		};
+		if (self->speaker_samples.write(std::move(sample)))
+		{
+			self->speaker_seq.fetch_add(1, std::memory_order_release);
+			self->speaker_seq.notify_one();
+		}
+		else
+		{
+			U_LOG_D("Speaker ring buffer full, dropping audio frame");
+		}
 	}
 	pw_stream_queue_buffer(self->speaker.get(), buffer);
 }
