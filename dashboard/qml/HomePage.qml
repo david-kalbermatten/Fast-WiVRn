@@ -716,6 +716,8 @@ Flickable {
                             id: rename_button
                             icon.name: "edit-symbolic"
                             Controls.ToolTip.text: i18n("Rename")
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             visible: card_hover.hovered || rename_button.hovered
                             onClicked: headset.open_rename()
                             Layout.alignment: Qt.AlignVCenter
@@ -728,6 +730,8 @@ Flickable {
                         Controls.ToolButton {
                             icon.name: "network-wired-symbolic"
                             Controls.ToolTip.text: i18nc("adb connect button", "Connect (ADB)")
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             visible: Adb.adbInstalled && WivrnServer.headsetAddress != ""
                             onClicked: Adb.connectNetwork()
                             Layout.alignment: Qt.AlignVCenter
@@ -738,6 +742,8 @@ Flickable {
                             icon.name: "delete-symbolic"
                             icon.color: remove_button.hovered ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                             Controls.ToolTip.text: i18n("Remove")
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onClicked: WivrnServer.revoke_key(headset.publicKey)
                             Layout.alignment: Qt.AlignVCenter
                         }

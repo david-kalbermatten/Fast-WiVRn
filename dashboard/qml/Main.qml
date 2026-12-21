@@ -343,7 +343,7 @@ Kirigami.ApplicationWindow {
         // line as well.
         Connections {
             target: root
-            function onServerStartedChanged() {
+            function onServer_startedChanged() {
                 root.try_hook_tab();
             }
         }
