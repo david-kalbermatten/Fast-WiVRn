@@ -65,9 +65,13 @@ qt_add_qml_module(wivrn-dashboard
         qml/TransparentPageBackground.qml
     RESOURCES
         ../images/wivrn.svg
+        qml/Discord-white.svg
         qml/Discord.svg
+        qml/Github-white.svg
         qml/Github.svg
         qml/Headset.svg
+        qml/Meta.svg
+        qml/Pico.svg
 )
 
 configure_file(gui_config.h.in gui_config.h)

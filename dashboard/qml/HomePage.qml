@@ -657,6 +657,15 @@ Flickable {
                 required property bool hasLastConnection
                 required property date lastConnection
 
+                function headset_icon(model_name) {
+                    const lower = (model_name || "").toLowerCase();
+                    if (lower.includes("meta") || lower.includes("oculus") || lower.includes("quest"))
+                        return Qt.resolvedUrl("Meta.svg");
+                    if (lower.includes("pico"))
+                        return Qt.resolvedUrl("Pico.svg");
+                    return Qt.resolvedUrl("Headset.svg");
+                }
+
                 function open_rename() {
                     rename_headset.publicKey = headset.publicKey;
                     rename_headset.headset_name = headset.name;
@@ -681,7 +690,8 @@ Flickable {
                         spacing: Kirigami.Units.smallSpacing
 
                         Image {
-                            source: Qt.resolvedUrl("Headset.svg")
+                            source: headset.headset_icon(headset.name)
+                            fillMode: Image.PreserveAspectFit
                             Layout.alignment: Qt.AlignVCenter
                             Layout.preferredWidth: 24
                             Layout.preferredHeight: 24
@@ -743,7 +753,7 @@ Flickable {
                     Controls.Label {
                         Layout.leftMargin: 24 + Kirigami.Units.smallSpacing
                         wrapMode: Text.Wrap
-                        visible: WivrnServer.headsetAddress != ""
+                        visible: headset.hasLastConnection && WivrnServer.headsetAddress != ""
                         text: i18n("Last known address: %1", WivrnServer.headsetAddress)
                     }
                 }

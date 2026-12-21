@@ -20,7 +20,6 @@ Kirigami.ScrollablePage {
 
     ColumnLayout {
         id: column
-        anchors.fill: parent
 
         Kirigami.FormLayout {
 

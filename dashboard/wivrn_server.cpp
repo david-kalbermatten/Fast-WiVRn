@@ -499,16 +499,27 @@ void wivrn_server::on_server_properties_changed(const QString & interface_name, 
 
 	if (changed_properties.contains("HeadsetAddress"))
 	{
-		headsetAddressChanged(m_headsetAddress = changed_properties["HeadsetAddress"].toString());
+		const QString addr = changed_properties["HeadsetAddress"].toString();
 
 		// Cache the address so adb can reconnect to the headset over the
 		// network on the next launch. Loopback is the USB reverse tunnel,
 		// not an address usable by adb.
-		if (not m_headsetAddress.isEmpty() and not m_headsetAddress.startsWith("127.") and m_headsetAddress != "::1")
+		if (not addr.isEmpty() and not addr.startsWith("127.") and addr != "::1")
 		{
 			QSettings settings;
-			if (settings.value("last_headset_ip").toString() != m_headsetAddress)
-				settings.setValue("last_headset_ip", m_headsetAddress);
+			if (settings.value("last_headset_ip").toString() != addr)
+				settings.setValue("last_headset_ip", addr);
+		}
+
+		// Keep showing the last known network IP when no headset is
+		// connected (or when connected via the USB loopback tunnel).
+		const QString effective_addr = (addr.isEmpty() or addr.startsWith("127.") or addr == "::1")
+		                                       ? QSettings().value("last_headset_ip").toString()
+		                                       : addr;
+		if (m_headsetAddress != effective_addr)
+		{
+			m_headsetAddress = effective_addr;
+			headsetAddressChanged(m_headsetAddress);
 		}
 	}
 

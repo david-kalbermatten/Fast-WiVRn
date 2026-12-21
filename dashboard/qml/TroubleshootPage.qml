@@ -68,12 +68,18 @@ Kirigami.ScrollablePage {
     actions: [
         Kirigami.Action {
             text: i18n("Report an issue")
-            icon.source: Qt.resolvedUrl("Github.svg")
+            // The brand marks carry no fill of their own and icon.source
+            // images bypass the icon theme's recoloring, so pick the
+            // variant matching the background lightness - the same check
+            // Kirigami's own Material theme detection uses.
+            icon.source: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+                ? Qt.resolvedUrl("Github-white.svg") : Qt.resolvedUrl("Github.svg")
             onTriggered: Qt.openUrlExternally("https://github.com/WiVRn/WiVRn/issues")
         },
         Kirigami.Action {
             text: i18n("Ask on Discord")
-            icon.source: Qt.resolvedUrl("Discord.svg")
+            icon.source: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+                ? Qt.resolvedUrl("Discord-white.svg") : Qt.resolvedUrl("Discord.svg")
             onTriggered: Qt.openUrlExternally("https://discord.gg/EHAYe3tTYa")
         },
         Kirigami.Action {
