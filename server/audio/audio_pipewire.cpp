@@ -22,18 +22,25 @@
 #include "driver/wivrn_session.h"
 #include "os/os_time.h"
 #include "util/u_logging.h"
+#include "utils/flatpak.h"
 #include "utils/ring_buffer.h"
+#include <cerrno>
 #include <chrono>
-#include <cstdio>
-#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <magic_enum.hpp>
 #include <memory>
 #include <mutex>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
-#include <sstream>
 #include <string_view>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
+#include <unordered_map>
 
 namespace wivrn
 {
@@ -65,12 +72,14 @@ struct deleter
 // clearing the configured default with a bumped node still running, the
 // policy picks it again immediately).
 //
-// On top of the bump, the wpctl helpers below capture the manually
-// configured default (wpctl status "Settings / Default Configured Devices"
-// section, identified by node name), override it once on connect, and
-// restore it on disconnect. wpctl is not available inside the flatpak
-// sandbox (the manifest only exposes the pipewire socket), where everything
-// degrades to the priority bump alone. See todo/01-audio-auto-switch.md.
+// On top of the bump, the PipeWire metadata helpers below capture any
+// manually configured default from the "default" PipeWire metadata object
+// (default.configured.audio.sink / default.configured.audio.source), override
+// it once on connect, and restore or clear it on disconnect. Native installs
+// write directly via pw_metadata_set_property; inside Flatpak, PipeWire's
+// module-access strips write permission from the "default" metadata object,
+// so writes go through flatpak-spawn --host pw-metadata (with wpctl fallback).
+// See todo/01-audio-auto-switch.md.
 constexpr int sink_base_priority = 1700;
 constexpr int source_base_priority = 2700;
 constexpr int default_selection_priority_bump = 30000;
@@ -83,205 +92,305 @@ constexpr int default_selection_priority_bump = 30000;
 constexpr std::string_view audio_mode_disabled = "disabled";
 constexpr std::string_view audio_mode_headset = "headset";
 
+constexpr const char * metadata_key_configured_sink = "default.configured.audio.sink";
+constexpr const char * metadata_key_configured_source = "default.configured.audio.source";
+constexpr const char * metadata_key_active_sink = "default.audio.sink";
+constexpr const char * metadata_key_active_source = "default.audio.source";
+
 struct default_override_state
 {
 	std::mutex mutex;
-	// wireplumber device ids of the manually configured defaults to restore,
+	// node.name of the manually configured defaults to restore;
 	// empty on a side that had no manual default before the override
-	std::string previous_sink_id;
-	std::string previous_source_id;
-	// true once a wpctl set-default override was applied on that side
+	std::string previous_sink_name;
+	std::string previous_source_name;
+	// true once an override was written to default.configured.audio.* on that side
 	bool sink_overridden = false;
 	bool source_overridden = false;
 };
 
-// Full wpctl status output, or empty when wpctl is not usable (not
-// installed, e.g. inside the sandbox, or pipewire not running).
-std::string wpctl_status()
+// Extracts "name" from a PipeWire metadata JSON payload such as
+// {"name":"alsa_output..."}. Returns empty on null or invalid JSON.
+std::string extract_metadata_node_name(const char * value)
 {
-	std::string output;
-	FILE * pipe = popen("wpctl status 2>/dev/null", "r");
-	if (pipe == nullptr)
-		return output;
-	char buffer[4096];
-	while (fgets(buffer, sizeof(buffer), pipe) != nullptr)
-		output += buffer;
-	if (pclose(pipe) != 0)
-		output.clear();
-	return output;
-}
-
-// wpctl set-default takes a wireplumber device id. Returns true on success.
-bool wpctl_set_default(const std::string & id)
-{
-	return std::system((std::string("wpctl set-default ") + id + " >/dev/null 2>&1").c_str()) == 0;
-}
-
-// wpctl clear-default drops the configured defaults so the policy
-// re-evaluates. Returns true on success.
-bool wpctl_clear_default()
-{
-	return std::system("wpctl clear-default >/dev/null 2>&1") == 0;
-}
-
-struct wpctl_device_ids
-{
-	// ids of the nodes whose description matches the WiVRn sink/source
-	std::string sink_id;
-	std::string source_id;
-	// node names of the manually configured defaults, when any
-	std::string configured_sink_name;
-	std::string configured_source_name;
-	// all sink/source ids, for inspect-based node name resolution
-	std::vector<std::string> sink_ids;
-	std::vector<std::string> source_ids;
-};
-
-// Parses the Sinks:, Sources: and Settings sections of wpctl status.
-// Device lines look like "  *   78. Description [vol: 0.75]"; the tree
-// prefix contains utf-8 characters, so parsing scans for the first '*' or
-// ascii digit instead of assuming fixed column positions. The configured
-// defaults, when any, are listed under "Default Configured Devices:" as
-// "<index>. <media class> <node name>" without tree characters.
-wpctl_device_ids parse_wpctl_status(const std::string & status, const std::string & sink_description, const std::string & source_description)
-{
-	wpctl_device_ids result;
-	enum section_t
+	if (value == nullptr or *value == '\0')
+		return {};
+	try
 	{
-		none,
-		sinks,
-		sources,
-		configured
-	};
-	section_t section = none;
-
-	std::istringstream stream(status);
-	std::string line;
-	while (std::getline(stream, line))
-	{
-		// "Default Configured Devices:" contains "Devices:", so it must be
-		// matched first
-		if (line.find("Default Configured Devices:") != std::string::npos)
+		const auto json = nlohmann::json::parse(value);
+		if (json.is_object())
 		{
-			section = configured;
-			continue;
-		}
-		if (line.find("Sinks:") != std::string::npos)
-		{
-			section = sinks;
-			continue;
-		}
-		if (line.find("Sources:") != std::string::npos)
-		{
-			section = sources;
-			continue;
-		}
-		if (line.find("Devices:") != std::string::npos or line.find("Filters:") != std::string::npos or line.find("Streams:") != std::string::npos or line.find("Video") != std::string::npos or line.find("Settings") != std::string::npos)
-		{
-			section = none;
-			continue;
-		}
-
-		if (section == sinks or section == sources)
-		{
-			const bool is_sink = section == sinks;
-
-			// skip the tree prefix, then accept an optional default marker
-			size_t pos = 0;
-			while (pos < line.size() and line[pos] != '*' and not(line[pos] >= '0' and line[pos] <= '9'))
-				++pos;
-			if (pos == line.size())
-				continue;
-			if (line[pos] == '*')
-				++pos;
-			while (pos < line.size() and line[pos] == ' ')
-				++pos;
-
-			size_t id_end = pos;
-			while (id_end < line.size() and line[id_end] >= '0' and line[id_end] <= '9')
-				++id_end;
-			if (id_end == pos or id_end >= line.size() or line[id_end] != '.')
-				continue;
-			const std::string id = line.substr(pos, id_end - pos);
-
-			auto name = std::string_view(line).substr(id_end + 1);
-			const auto name_start = name.find_first_not_of(' ');
-			if (name_start == std::string_view::npos)
-				continue;
-			name = name.substr(name_start);
-			if (const auto bracket = name.find(" ["); bracket != std::string_view::npos)
-				name = name.substr(0, bracket);
-			while (not name.empty() and name.back() == ' ')
-				name.remove_suffix(1);
-
-			if (is_sink)
-				result.sink_ids.push_back(id);
-			else
-				result.source_ids.push_back(id);
-
-			if (is_sink and result.sink_id.empty() and name == sink_description)
-				result.sink_id = id;
-			else if (not is_sink and result.source_id.empty() and name == source_description)
-				result.source_id = id;
-		}
-		else if (section == configured)
-		{
-			// "<index>. <media class> <node name>", e.g.
-			// "         0. Audio/Sink    alsa_output.pci-0000_01_00.1.HiFi__sink"
-			const auto dot = line.find(". ");
-			if (dot == std::string::npos)
-				continue;
-			auto rest = std::string_view(line).substr(dot + 2);
-			const auto space = rest.find(' ');
-			if (space == std::string_view::npos)
-				continue;
-			const auto media_class = rest.substr(0, space);
-			rest = rest.substr(space + 1);
-			const auto name_start = rest.find_first_not_of(' ');
-			if (name_start == std::string_view::npos)
-				continue;
-			rest = rest.substr(name_start);
-			while (not rest.empty() and (rest.back() == ' ' or rest.back() == '\r'))
-				rest.remove_suffix(1);
-
-			if (media_class == "Audio/Sink")
-				result.configured_sink_name = std::string(rest);
-			else if (media_class == "Audio/Source")
-				result.configured_source_name = std::string(rest);
+			if (const auto it = json.find("name"); it != json.end() and it->is_string())
+				return it->get<std::string>();
 		}
 	}
-	return result;
-}
-
-// Resolves a node name to its wireplumber device id by inspecting the ids
-// collected from the Sinks:/Sources: sections. Returns empty on no match.
-std::string resolve_node_id(const std::vector<std::string> & ids, const std::string & node_name)
-{
-	if (node_name.empty())
-		return {};
-	for (const auto & id: ids)
+	catch (const nlohmann::json::exception &)
 	{
-		std::string out;
-		FILE * pipe = popen((std::string("wpctl inspect ") + id + " 2>/dev/null").c_str(), "r");
-		if (pipe == nullptr)
-			continue;
-		char buffer[1024];
-		while (fgets(buffer, sizeof(buffer), pipe) != nullptr)
-			out += buffer;
-		pclose(pipe);
-
-		const auto marker = out.find("node.name = \"");
-		if (marker == std::string::npos)
-			continue;
-		auto name = std::string_view(out).substr(marker + std::char_traits<char>::length("node.name = \""));
-		const auto end = name.find('"');
-		if (end == std::string_view::npos)
-			continue;
-		if (name.substr(0, end) == node_name)
-			return id;
 	}
 	return {};
 }
+
+// Runs a command directly without a shell, redirecting stdio to /dev/null.
+bool run_command_argv(const std::vector<std::string> & args)
+{
+	if (args.empty())
+		return false;
+
+	std::vector<char *> argv;
+	argv.reserve(args.size() + 1);
+	for (const auto & arg: args)
+		argv.push_back(const_cast<char *>(arg.c_str()));
+	argv.push_back(nullptr);
+
+	const pid_t pid = fork();
+	if (pid < 0)
+		return false;
+	if (pid == 0)
+	{
+		if (const int devnull = open("/dev/null", O_RDWR); devnull >= 0)
+		{
+			dup2(devnull, STDIN_FILENO);
+			dup2(devnull, STDOUT_FILENO);
+			dup2(devnull, STDERR_FILENO);
+			if (devnull > STDERR_FILENO)
+				close(devnull);
+		}
+		execvp(argv[0], argv.data());
+		_exit(127);
+	}
+
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0)
+	{
+		if (errno != EINTR)
+			return false;
+	}
+	return WIFEXITED(status) and WEXITSTATUS(status) == 0;
+}
+
+// Short-lived PipeWire client that snapshots Audio/Sink and Audio/Source nodes
+// plus the "default" metadata object, and updates default.configured.audio.*.
+class pw_default_metadata
+{
+	pw_main_loop * loop = nullptr;
+	pw_context * context = nullptr;
+	pw_core * core = nullptr;
+	pw_registry * registry = nullptr;
+	pw_metadata * metadata = nullptr;
+	spa_source * timer = nullptr;
+
+	spa_hook core_listener{};
+	spa_hook registry_listener{};
+	spa_hook metadata_listener{};
+
+	uint32_t metadata_proxy_id = SPA_ID_INVALID;
+	int pending_seq = 0;
+	int last_error = 0;
+	bool timed_out = false;
+	bool can_write_metadata = false;
+
+	static void on_timeout(void * data, uint64_t)
+	{
+		auto * self = static_cast<pw_default_metadata *>(data);
+		self->timed_out = true;
+		pw_main_loop_quit(self->loop);
+	}
+
+	static void on_core_done(void * data, uint32_t id, int seq)
+	{
+		auto * self = static_cast<pw_default_metadata *>(data);
+		if (id == PW_ID_CORE and seq == self->pending_seq)
+			pw_main_loop_quit(self->loop);
+	}
+
+	static void on_core_error(void * data, uint32_t id, int, int res, const char * message)
+	{
+		auto * self = static_cast<pw_default_metadata *>(data);
+		if (id == PW_ID_CORE or id == self->metadata_proxy_id)
+		{
+			self->last_error = res;
+			U_LOG_D("audio: PipeWire metadata error on id %u: %d (%s)", id, res, message ? message : "");
+			if (id == PW_ID_CORE)
+				pw_main_loop_quit(self->loop);
+		}
+	}
+
+	static int on_metadata_property(void * data, uint32_t subject, const char * key, const char *, const char * value)
+	{
+		auto * self = static_cast<pw_default_metadata *>(data);
+		if (subject != PW_ID_CORE or key == nullptr)
+			return 0;
+
+		const std::string_view key_sv(key);
+		if (key_sv == metadata_key_configured_sink)
+			self->configured_sink = extract_metadata_node_name(value);
+		else if (key_sv == metadata_key_configured_source)
+			self->configured_source = extract_metadata_node_name(value);
+		else if (key_sv == metadata_key_active_sink)
+			self->active_sink = extract_metadata_node_name(value);
+		else if (key_sv == metadata_key_active_source)
+			self->active_source = extract_metadata_node_name(value);
+		return 0;
+	}
+
+	static void on_registry_global(void * data, uint32_t id, uint32_t permissions, const char * type, uint32_t, const spa_dict * props)
+	{
+		auto * self = static_cast<pw_default_metadata *>(data);
+		if (type == nullptr or props == nullptr)
+			return;
+
+		if (std::strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0)
+		{
+			const char * name = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
+			if (self->metadata == nullptr and name != nullptr and std::strcmp(name, "default") == 0)
+			{
+				self->can_write_metadata = (permissions & (PW_PERM_W | PW_PERM_X)) == (PW_PERM_W | PW_PERM_X);
+				self->metadata = static_cast<pw_metadata *>(pw_registry_bind(self->registry, id, type, PW_VERSION_METADATA, 0));
+				if (self->metadata != nullptr)
+				{
+					self->metadata_proxy_id = pw_proxy_get_id(reinterpret_cast<pw_proxy *>(self->metadata));
+					pw_metadata_add_listener(self->metadata, &self->metadata_listener, &metadata_events, self);
+					if (const int seq = pw_core_sync(self->core, PW_ID_CORE, self->pending_seq); seq >= 0)
+						self->pending_seq = seq;
+				}
+			}
+		}
+		else if (std::strcmp(type, PW_TYPE_INTERFACE_Node) == 0)
+		{
+			const char * media_class = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
+			const char * node_name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+			if (media_class == nullptr or node_name == nullptr)
+				return;
+			if (std::strcmp(media_class, "Audio/Sink") == 0)
+				self->sinks[node_name] = id;
+			else if (std::strcmp(media_class, "Audio/Source") == 0)
+				self->sources[node_name] = id;
+		}
+	}
+
+	static constexpr pw_core_events core_events{
+	        .version = PW_VERSION_CORE_EVENTS,
+	        .done = &pw_default_metadata::on_core_done,
+	        .error = &pw_default_metadata::on_core_error,
+	};
+	static constexpr pw_registry_events registry_events{
+	        .version = PW_VERSION_REGISTRY_EVENTS,
+	        .global = &pw_default_metadata::on_registry_global,
+	};
+	static constexpr pw_metadata_events metadata_events{
+	        .version = PW_VERSION_METADATA_EVENTS,
+	        .property = &pw_default_metadata::on_metadata_property,
+	};
+
+	bool roundtrip()
+	{
+		last_error = 0;
+		timed_out = false;
+		const int seq = pw_core_sync(core, PW_ID_CORE, pending_seq);
+		if (seq < 0)
+			return false;
+		pending_seq = seq;
+
+		timespec timeout{.tv_sec = 2, .tv_nsec = 0};
+		pw_loop_update_timer(pw_main_loop_get_loop(loop), timer, &timeout, nullptr, false);
+		pw_main_loop_run(loop);
+		timespec disarm{.tv_sec = 0, .tv_nsec = 0};
+		pw_loop_update_timer(pw_main_loop_get_loop(loop), timer, &disarm, nullptr, false);
+		return not timed_out and last_error == 0;
+	}
+
+public:
+	std::string configured_sink;
+	std::string configured_source;
+	std::string active_sink;
+	std::string active_source;
+	std::unordered_map<std::string, uint32_t> sinks;
+	std::unordered_map<std::string, uint32_t> sources;
+
+	pw_default_metadata() = default;
+	pw_default_metadata(const pw_default_metadata &) = delete;
+	pw_default_metadata & operator=(const pw_default_metadata &) = delete;
+
+	~pw_default_metadata()
+	{
+		if (timer != nullptr)
+			pw_loop_destroy_source(pw_main_loop_get_loop(loop), timer);
+		if (metadata != nullptr)
+		{
+			spa_hook_remove(&metadata_listener);
+			pw_proxy_destroy(reinterpret_cast<pw_proxy *>(metadata));
+		}
+		if (registry != nullptr)
+		{
+			spa_hook_remove(&registry_listener);
+			pw_proxy_destroy(reinterpret_cast<pw_proxy *>(registry));
+		}
+		if (core != nullptr)
+		{
+			spa_hook_remove(&core_listener);
+			pw_core_disconnect(core);
+		}
+		if (context != nullptr)
+			pw_context_destroy(context);
+		if (loop != nullptr)
+			pw_main_loop_destroy(loop);
+	}
+
+	bool connect()
+	{
+		loop = pw_main_loop_new(nullptr);
+		if (loop == nullptr)
+			return false;
+		timer = pw_loop_add_timer(pw_main_loop_get_loop(loop), &pw_default_metadata::on_timeout, this);
+		if (timer == nullptr)
+			return false;
+		context = pw_context_new(pw_main_loop_get_loop(loop), nullptr, 0);
+		if (context == nullptr)
+			return false;
+		core = pw_context_connect(context, nullptr, 0);
+		if (core == nullptr)
+			return false;
+		pw_core_add_listener(core, &core_listener, &core_events, this);
+		registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+		if (registry == nullptr)
+			return false;
+		pw_registry_add_listener(registry, &registry_listener, &registry_events, this);
+		return roundtrip() and metadata != nullptr;
+	}
+
+	bool set_configured_default(const char * key, const std::string & node_name, std::optional<uint32_t> fallback_node_id)
+	{
+		const std::string json_value = nlohmann::json{{"name", node_name}}.dump();
+		if (metadata != nullptr and can_write_metadata)
+		{
+			if (pw_metadata_set_property(metadata, PW_ID_CORE, key, "Spa:String:JSON", json_value.c_str()) >= 0 and roundtrip())
+				return true;
+		}
+		if (wivrn::is_flatpak())
+		{
+			if (run_command_argv({"flatpak-spawn", "--host", "pw-metadata", "-n", "default", "0", key, json_value, "Spa:String:JSON"}))
+				return true;
+			if (fallback_node_id and run_command_argv({"flatpak-spawn", "--host", "wpctl", "set-default", std::to_string(*fallback_node_id)}))
+				return true;
+		}
+		return false;
+	}
+
+	bool clear_configured_default(const char * key)
+	{
+		if (metadata != nullptr and can_write_metadata)
+		{
+			if (pw_metadata_set_property(metadata, PW_ID_CORE, key, nullptr, nullptr) >= 0 and roundtrip())
+				return true;
+		}
+		if (wivrn::is_flatpak())
+		{
+			if (run_command_argv({"flatpak-spawn", "--host", "pw-metadata", "-n", "default", "-d", "0", key}))
+				return true;
+		}
+		return false;
+	}
+};
 
 // Sleeps up to the given time in small steps, waking early on stop.
 void stop_sleep(std::stop_token stop, int milliseconds)
@@ -290,76 +399,119 @@ void stop_sleep(std::stop_token stop, int milliseconds)
 		std::this_thread::sleep_for(std::chrono::milliseconds(std::min(10, milliseconds - i)));
 }
 
-// Runs on a helper thread started with the device: waits for wireplumber to
-// register the audio nodes (device detection is asynchronous), captures the
-// manually configured defaults once, then overrides them with set-default to
-// the configured target: the WiVRn nodes in headset mode, the configured
-// node name otherwise, and nothing at all in disabled mode. Retries briefly
-// so a late registration does not lose the override; any failure leaves the
-// priority bump as the only mechanism.
+// Runs on a helper thread started with the device: waits for PipeWire to
+// register the audio nodes (device detection is asynchronous), captures any
+// manually configured defaults once, then overrides them to the configured
+// target: the WiVRn nodes in headset mode, the configured node name otherwise,
+// and nothing at all in disabled mode. Retries briefly so a late registration
+// does not lose the override; any failure leaves the priority bump as the only
+// mechanism.
 void apply_default_override(
-        const std::string & sink_description,
-        const std::string & source_description,
+        const std::string & sink_name,
+        const std::string & source_name,
+        const std::string & headset_sink_name,
+        const std::string & headset_source_name,
         std::string_view sink_mode,
         std::string_view source_mode,
         const std::shared_ptr<default_override_state> & state,
         std::stop_token stop)
 {
+	std::string sink_target;
+	std::string source_target;
+	if (sink_mode != audio_mode_disabled)
+		sink_target = sink_mode == audio_mode_headset ? sink_name : std::string(sink_mode);
+	if (source_mode != audio_mode_disabled)
+		source_target = source_mode == audio_mode_headset ? source_name : std::string(source_mode);
+
+	if (sink_target.empty() and source_target.empty())
+		return;
+
 	stop_sleep(stop, 500);
+
+	bool sink_done = sink_target.empty();
+	bool source_done = source_target.empty();
+	bool captured = false;
 
 	for (int attempt = 0; attempt < 6 and not stop.stop_requested(); ++attempt)
 	{
-		const std::string status = wpctl_status();
-		if (status.empty())
+		pw_default_metadata client;
+		if (not client.connect())
 		{
-			U_LOG_D("audio: wpctl unavailable, keeping priority-based default selection only");
+			U_LOG_D("audio: PipeWire metadata unavailable, keeping priority-based default selection only");
 			return;
 		}
 
-		const auto ids = parse_wpctl_status(status, sink_description, source_description);
-
-		if (attempt == 0)
+		if (not captured)
 		{
 			// Capture the configured defaults once, on the first query, so
-			// later retries cannot overwrite what the user had set.
+			// later retries cannot overwrite what the user had set. Ignore
+			// stale entries pointing at our own WiVRn nodes from an earlier crash.
 			std::scoped_lock lock(state->mutex);
-			state->previous_sink_id = resolve_node_id(ids.sink_ids, ids.configured_sink_name);
-			state->previous_source_id = resolve_node_id(ids.source_ids, ids.configured_source_name);
+			if (client.configured_sink != sink_name and client.configured_sink != headset_sink_name)
+				state->previous_sink_name = client.configured_sink;
+			if (client.configured_source != source_name and client.configured_source != headset_source_name)
+				state->previous_source_name = client.configured_source;
+			captured = true;
 		}
 
-		// Per-attempt targets: a side is done when its mode is disabled or
-		// its override already landed; an enabled side whose target has not
-		// shown up in wpctl yet keeps the retry going, because wireplumber
-		// registers the device nodes asynchronously.
-		std::string sink_target;
-		std::string source_target;
-		if (sink_mode != audio_mode_disabled)
-			sink_target = sink_mode == audio_mode_headset ? ids.sink_id : resolve_node_id(ids.sink_ids, std::string(sink_mode));
-		if (source_mode != audio_mode_disabled)
-			source_target = source_mode == audio_mode_headset ? ids.source_id : resolve_node_id(ids.source_ids, std::string(source_mode));
-
-		bool sink_done = false;
-		bool source_done = false;
+		if (not sink_done)
 		{
-			std::scoped_lock lock(state->mutex);
-			sink_done = sink_mode == audio_mode_disabled or state->sink_overridden;
-			source_done = source_mode == audio_mode_disabled or state->source_overridden;
+			if (const auto it = client.sinks.find(sink_target); it != client.sinks.end())
+			{
+				if (sink_mode == audio_mode_headset and client.configured_sink.empty() and client.active_sink == sink_target)
+				{
+					sink_done = true;
+					U_LOG_I("audio: default audio output already switched to \"%s\" via priority", sink_target.c_str());
+				}
+				else if (sink_mode != audio_mode_headset and client.configured_sink == sink_target)
+				{
+					sink_done = true;
+				}
+				else if (client.set_configured_default(metadata_key_configured_sink, sink_target, it->second))
+				{
+					std::scoped_lock lock(state->mutex);
+					state->sink_overridden = true;
+					sink_done = true;
+					U_LOG_I("audio: set the default audio output to \"%s\"", sink_target.c_str());
+				}
+				else
+				{
+					U_LOG_W("audio: could not override the default audio output to \"%s\"", sink_target.c_str());
+					sink_done = true;
+				}
+			}
 		}
+
+		if (not source_done)
+		{
+			if (const auto it = client.sources.find(source_target); it != client.sources.end())
+			{
+				if (source_mode == audio_mode_headset and client.configured_source.empty() and client.active_source == source_target)
+				{
+					source_done = true;
+					U_LOG_I("audio: default audio input already switched to \"%s\" via priority", source_target.c_str());
+				}
+				else if (source_mode != audio_mode_headset and client.configured_source == source_target)
+				{
+					source_done = true;
+				}
+				else if (client.set_configured_default(metadata_key_configured_source, source_target, it->second))
+				{
+					std::scoped_lock lock(state->mutex);
+					state->source_overridden = true;
+					source_done = true;
+					U_LOG_I("audio: set the default audio input to \"%s\"", source_target.c_str());
+				}
+				else
+				{
+					U_LOG_W("audio: could not override the default audio input to \"%s\"", source_target.c_str());
+					source_done = true;
+				}
+			}
+		}
+
 		if (sink_done and source_done)
 			break;
-
-		if (not sink_done and not sink_target.empty() and wpctl_set_default(sink_target))
-		{
-			std::scoped_lock lock(state->mutex);
-			state->sink_overridden = true;
-			U_LOG_I("audio: set the default audio output to the configured device (wireplumber id %s)", sink_target.c_str());
-		}
-		if (not source_done and not source_target.empty() and wpctl_set_default(source_target))
-		{
-			std::scoped_lock lock(state->mutex);
-			state->source_overridden = true;
-			U_LOG_I("audio: set the default audio input to the configured device (wireplumber id %s)", source_target.c_str());
-		}
 
 		if (stop.stop_requested())
 			return;
@@ -370,31 +522,31 @@ void apply_default_override(
 	// policy selection stands, so this is worth one warning, not a retry loop.
 	if (not stop.stop_requested())
 	{
-		std::scoped_lock lock(state->mutex);
-		if (sink_mode != audio_mode_disabled and sink_mode != audio_mode_headset and not state->sink_overridden)
-			U_LOG_W("audio: the configured default audio output \"%s\" was not found", std::string(sink_mode).c_str());
-		if (source_mode != audio_mode_disabled and source_mode != audio_mode_headset and not state->source_overridden)
-			U_LOG_W("audio: the configured default audio input \"%s\" was not found", std::string(source_mode).c_str());
+		if (sink_mode != audio_mode_disabled and sink_mode != audio_mode_headset and not sink_done)
+			U_LOG_W("audio: the configured default audio output \"%s\" was not found", sink_target.c_str());
+		if (source_mode != audio_mode_disabled and source_mode != audio_mode_headset and not source_done)
+			U_LOG_W("audio: the configured default audio input \"%s\" was not found", source_target.c_str());
 	}
 }
 
-// Undoes the override: drops the configured defaults when a side had none
-// before (the policy then re-selects a device), and re-configures the sides
-// that had a manual default. Runs from the destructor, before the nodes are
-// destroyed, so wireplumber never sees the default node vanish mid-restore.
+// Undoes the override: clears the configured default on any overridden side
+// that had none before (the policy then re-selects a device), and restores
+// the previous node name on sides that had a manual default. Runs from the
+// destructor, before the nodes are destroyed, so WirePlumber never sees the
+// default node vanish mid-restore.
 void restore_default_overrides(const std::shared_ptr<default_override_state> & state)
 {
 	if (not state)
 		return;
 
-	std::string previous_sink_id;
-	std::string previous_source_id;
+	std::string previous_sink_name;
+	std::string previous_source_name;
 	bool sink_overridden = false;
 	bool source_overridden = false;
 	{
 		std::scoped_lock lock(state->mutex);
-		previous_sink_id = state->previous_sink_id;
-		previous_source_id = state->previous_source_id;
+		previous_sink_name = state->previous_sink_name;
+		previous_source_name = state->previous_source_name;
 		sink_overridden = state->sink_overridden;
 		source_overridden = state->source_overridden;
 	}
@@ -402,31 +554,55 @@ void restore_default_overrides(const std::shared_ptr<default_override_state> & s
 	if (not(sink_overridden or source_overridden))
 		return;
 
-	const bool need_clear = (sink_overridden and previous_sink_id.empty()) or (source_overridden and previous_source_id.empty());
-	if (need_clear)
+	pw_default_metadata client;
+	if (not client.connect())
 	{
-		// clear-default drops every configured default, so it must run
-		// before the per-side restores below
-		wpctl_clear_default();
-		U_LOG_I("audio: cleared the audio default override, the policy re-selects a device");
+		U_LOG_W("audio: PipeWire metadata unavailable, could not restore the default audio devices");
+		return;
 	}
 
-	// clear-default dropped every configured default, including sides this
-	// code never overrode, so a clear must be followed by restoring every
-	// remembered default; without one only the overridden sides need it.
-	if ((need_clear or sink_overridden) and not previous_sink_id.empty())
+	if (sink_overridden)
 	{
-		if (wpctl_set_default(previous_sink_id))
-			U_LOG_I("audio: restored the default audio sink (wireplumber id %s)", previous_sink_id.c_str());
+		if (not previous_sink_name.empty())
+		{
+			std::optional<uint32_t> fallback_id;
+			if (const auto it = client.sinks.find(previous_sink_name); it != client.sinks.end())
+				fallback_id = it->second;
+			if (client.set_configured_default(metadata_key_configured_sink, previous_sink_name, fallback_id))
+				U_LOG_I("audio: restored the default audio sink to \"%s\"", previous_sink_name.c_str());
+			else
+				U_LOG_W("audio: could not restore the default audio sink to \"%s\"", previous_sink_name.c_str());
+		}
+		else if (client.clear_configured_default(metadata_key_configured_sink))
+		{
+			U_LOG_I("audio: cleared the default audio sink override, the policy re-selects a device");
+		}
 		else
-			U_LOG_W("audio: could not restore the default audio sink (wireplumber id %s)", previous_sink_id.c_str());
+		{
+			U_LOG_W("audio: could not clear the default audio sink override");
+		}
 	}
-	if ((need_clear or source_overridden) and not previous_source_id.empty())
+
+	if (source_overridden)
 	{
-		if (wpctl_set_default(previous_source_id))
-			U_LOG_I("audio: restored the default audio source (wireplumber id %s)", previous_source_id.c_str());
+		if (not previous_source_name.empty())
+		{
+			std::optional<uint32_t> fallback_id;
+			if (const auto it = client.sources.find(previous_source_name); it != client.sources.end())
+				fallback_id = it->second;
+			if (client.set_configured_default(metadata_key_configured_source, previous_source_name, fallback_id))
+				U_LOG_I("audio: restored the default audio source to \"%s\"", previous_source_name.c_str());
+			else
+				U_LOG_W("audio: could not restore the default audio source to \"%s\"", previous_source_name.c_str());
+		}
+		else if (client.clear_configured_default(metadata_key_configured_source))
+		{
+			U_LOG_I("audio: cleared the default audio source override, the policy re-selects a device");
+		}
 		else
-			U_LOG_W("audio: could not restore the default audio source (wireplumber id %s)", previous_source_id.c_str());
+		{
+			U_LOG_W("audio: could not clear the default audio source override");
+		}
 	}
 }
 
@@ -465,8 +641,8 @@ struct pipewire_device : public audio_device
 	std::jthread speaker_thread;
 
 	// Default-device override: the helper thread captures the manually
-	// configured wireplumber defaults and overrides them once our nodes are
-	// registered; the destructor restores them. See the wpctl helpers above.
+	// configured defaults and overrides them once our nodes are registered;
+	// the destructor restores them. See the metadata helpers above.
 	std::shared_ptr<default_override_state> override_state;
 	std::jthread override_thread;
 
@@ -572,7 +748,7 @@ struct pipewire_device : public audio_device
 			std::string rate_str = std::format("1/{}", desc.speaker->sample_rate);
 			std::string latency_str = std::format("{}/{}", quantum_size, desc.speaker->sample_rate);
 			// The bump only applies in headset mode; a configured device is
-			// selected explicitly through the wpctl override instead
+			// selected explicitly through the metadata override instead
 			const std::string priority = std::to_string(sink_base_priority + (sink_mode == audio_mode_headset ? default_selection_priority_bump : 0));
 
 			speaker.reset(pw_stream_new_simple(
@@ -738,14 +914,18 @@ struct pipewire_device : public audio_device
 			        });
 
 			// Capture and override the default audio devices off the session
-			// path: wireplumber registers our nodes asynchronously, so this
-			// waits briefly and retries instead of blocking session creation.
-			override_state = std::make_shared<default_override_state>();
-			override_thread = std::jthread(
-			        [sink_description, source_description, sink_mode, source_mode, state = override_state](std::stop_token stop) {
-				        stop_sleep(stop, 500);
-				        apply_default_override(sink_description, source_description, sink_mode, source_mode, state, stop);
-			        });
+			// path: PipeWire registers our nodes asynchronously, so this waits
+			// briefly and retries instead of blocking session creation.
+			if (sink_mode != audio_mode_disabled or source_mode != audio_mode_disabled)
+			{
+				const std::string active_sink_name = desc.speaker ? sink_name : std::string();
+				const std::string active_source_name = desc.microphone ? source_name : std::string();
+				override_state = std::make_shared<default_override_state>();
+				override_thread = std::jthread(
+				        [active_sink_name, active_source_name, sink_name, source_name, sink_mode, source_mode, state = override_state](std::stop_token stop) {
+					        apply_default_override(active_sink_name, active_source_name, sink_name, source_name, sink_mode, source_mode, state, stop);
+				        });
+			}
 		}
 	}
 };
