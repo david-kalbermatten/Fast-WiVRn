@@ -52,7 +52,7 @@ See [profiling](profiling.md) for how to run the server with tracing and capture
 
 # Dashboard
 
-The WiVRn dashboard requires Qt6, Kirigami, and the WiVRn server.
+The WiVRn dashboard requires Qt6, Kirigami, and the WiVRn server, plus the KDE Frameworks 6 components I18n, CoreAddons, QQC2DesktopStyle, IconThemes, Notifications and WindowSystem (Debian/Ubuntu: `libkf6i18n-dev libkf6coreaddons-dev libkf6qqc2desktopstyle-dev libkf6iconthemes-dev libkf6notifications-dev libkf6windowsystem-dev`, as installed by the CI job in `.github/workflows/Build.yml`).
 
 ## Compile
 

@@ -1,5 +1,6 @@
 # Headset GPU sRGB Shader, Subsampled FDM & Overlay Cost
 
+**Status:** Fully implemented (2026-12-14)  
 **Commits:** [`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333), [`35cf7bf`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/35cf7bf9cb8985e433d27c58541af017d1bf3fb3), [`08245a7`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/08245a79faf99e2b982d7742d86d321d13b13339)
 
 ## Bit-Exact Branchless sRGB→Linear in `reprojection.glsl` ([`0397338`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0397338b767695ceb2d542569c33bd44b80a6333))

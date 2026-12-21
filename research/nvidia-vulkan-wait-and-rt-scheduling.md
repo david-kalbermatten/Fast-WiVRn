@@ -1,5 +1,6 @@
 # NVIDIA Vulkan Fence/Semaphore Stalls & Real-Time Scheduling
 
+**Status:** Fully implemented (2026-12-14)  
 **Commits:** [`2abcbb0`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2abcbb0ac12f7a3e690ddc4fa6fc9517a2c87423), [`0566d97`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0566d9726b260db128d2221380f244b2c407c597), [`693d75a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/693d75a19dd154bfb57dd7c35296763f85114a85)
 
 ## NVIDIA Vulkan Wait Stalls ([`2abcbb0`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2abcbb0ac12f7a3e690ddc4fa6fc9517a2c87423))

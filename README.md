@@ -28,6 +28,7 @@ Fast WiVRn ships with a low-latency pipeline enabled out of the box: single-stre
 - **Live PC-side sharpening (CAS) & faster headset GPU path:** optional 5-tap AMD FidelityFX CAS in **Post-processing** (`0%` default, live-adjustable in VR, `0 ms` headset GPU cost), a bit-exact FP16 branchless sRGB→linear shader (`99% → 36%` Adreno GPU load at `2160×2160 @ 120 Hz`), and automatic conservative subsampled hardware foveation (`XR_FB_foveation` + `VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT`, cutting `ATWGPU` by `29%` and keeping `150%` `3240×3240 @ 120 Hz` locked at `88%` GPU with `0` late frames on Pico 4).
 - **Real-time CPU & GPU scheduling:** `SCHED_RR` priority via `rtkit` (including XDG Desktop Portal support inside Flatpak) and `VK_KHR_global_priority`, protecting VR streaming from background desktop load.
 - **VR-friendly UI, tray autostart & zero-launch-args Steam setup:** `±1` step buttons on all VR sliders, multi-DE tray autostart (`--minimized` + XDG Background Portal), one-click Steam OpenXR auto-setup (no per-game launch options, usually no logout/reboot, yields automatically to SteamVR / Steam Link VR), separate Flatpak App ID (`io.github.david_kalbermatten.fastwivrn`), Android package (`org.meumeu.wivrn.fast`), and isolated XDG config dir (`wivrn-fast`).
+- **Tabbed dashboard, automatic audio switching & network ADB:** unified tab shell (`Home`, `Wizard`, `Install the app`, `Settings`, `About`, `Troubleshoot`, plus `--dashboard-tab=N`), optional window **Transparency** (**Settings → Dashboard**), automatic PipeWire/WirePlumber audio output & microphone switching on connect/disconnect (configurable per side under **Settings → Audio devices**), wireless **Connect (ADB)** and APK install/update over the network, and on-launch update notifications.
 
 > [!NOTE]
 > For root causes, design rationale, and benchmark measurements behind each change, see the [Technical Research & Benchmark Notes](research/README.md).
@@ -101,7 +102,7 @@ systemctl enable --now avahi-daemon
 > **For SteamOS:** the Avahi configuration needs to be modified to allow user services such as Fast WiVRn to publish services on the network; see [these instructions](https://github.com/WiVRn/WiVRn/issues/1001#issuecomment-4940906113).
 
 ### Start Fast WiVRn on PC
-The desktop application is listed as **Fast WiVRn** in your application launcher (`wivrn-dashboard` on the command line, with `-m` / `--minimized` to start in the system tray). On first start, a wizard guides you through the initial steps. In **Settings**, you can also enable **Start in system tray at login** and **Minimize to system tray when closing window**.
+The desktop application is listed as **Fast WiVRn** in your application launcher (`wivrn-dashboard` on the command line, with `-m` / `--minimized` to start in the system tray and `--dashboard-tab=N` to open a specific tab). The dashboard is organized into six tabs (**Home**, **Wizard**, **Install the app**, **Settings**, **About**, and **Troubleshoot**); on first start, the **Wizard** guides you through the initial steps. In **Settings**, you can enable **Start in system tray at login**, **Minimize to system tray when closing window**, and **Dashboard → Transparency** for a translucent, compositor-blurred window background.
 
 For headless usage, the server binary is `wivrn-server`. When installed through a native package manager, a systemd user service named `wivrn` is also installed (`systemctl --user enable --now wivrn`).
 
@@ -119,7 +120,9 @@ The headset application will start on a server list. Your computer should be vis
 
 When the headset is connected, wivrn-server sets the OpenXR and OpenVR configuration to use WiVRn. Thus, applications will only be able to run in VR once the headset connection is established. The configuration is reverted once the connection ends and all running VR applications are closed. 
 
-The headset connection also triggers the creation of a virtual speaker and, if enabled in the headset app settings, a microphone. You will have to set them as the default output and input devices in your system audio configuration. This setting persists to future sessions until you change the defaults to other devices.
+The headset connection also triggers the creation of a virtual speaker and, if enabled in the headset app settings, a microphone. By default, Fast WiVRn automatically switches your default playback and recording devices to **Headset** (WiVRn) on connect and restores your previous defaults on disconnect. You can configure or disable this per side under **Settings → Audio devices**.
+
+Once your headset has connected over Wi-Fi at least once, the dashboard remembers its IP address so you can also connect ADB wirelessly (**Connect (ADB)** on the headset card) and install or update the headset APK from the **Install the app** tab without a USB cable.
 
 ### Start an application
 When the headset is connected and no XR application is running, it will show an application launcher. Applications in that list are sourced from:

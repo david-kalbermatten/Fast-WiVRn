@@ -1,6 +1,7 @@
 # Single-Stream SBS & Low-Latency NVENC Pipeline
 
-**Commits:** [`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062), [`967adae`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/967adae448655b909c78e247756d3e46be48ad49)
+**Status:** Fully implemented (2026-12-14; extended in `v26.11-fast.8`)  
+**Commits:** [`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062), [`967adae`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/967adae448655b909c78e247756d3e46be48ad49), [`2859ec2`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2859ec2)
 
 ## Single-Stream Side-by-Side (SBS) + Dual-NVENC 2-Strip P1 ([`0747a74`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/0747a74f2560c75fcfe56faed3aad89b23966f8e), [`cf8e90a`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/cf8e90a939bfb7db4c8b55f1a5acfb361d4e9a17), [`29a9a85`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/29a9a85ac669e1f5e530aa801c7f3908861b7062))
 
@@ -45,7 +46,7 @@ In `server/driver/wivrn_session.cpp`, `operator()(const from_headset::settings_c
 Dragging any other live setting (such as PC Sharpening CAS) sent `settings_changed` with the unchanged bitrate, triggering **271 NVENC bitrate reconfigurations** in a single test session and causing frame hitches.
 
 ### Implementation
-Snapshot the previous `settings_changed` struct under lock and only call `compositor.set_bitrate()` or `compositor.set_framerate()` when the effective bitrate or `preferred_refresh_rate / fps_divider` actually changed.
+Snapshot the previous `settings_changed` struct under lock and only call `compositor.set_bitrate()` or `compositor.set_framerate()` when the effective bitrate or `preferred_refresh_rate / fps_divider` actually changed. *(Later extended in [`2859ec2`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/2859ec2) so all four encoder backends also skip reconfigure and forced IDR when pending values are unchanged.)*
 
 ### Result
 NVENC bitrate reconfigurations during live slider adjustments dropped from **271 → 1** (initial connection only).

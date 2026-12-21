@@ -1,5 +1,6 @@
 # Decoupled Resolution, Foveation Sweep & Decode-Throughput Budget
 
+**Status:** Fully implemented (2026-12-17; defaults refined in [`da5c323`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/da5c323) & [`8311a19`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/8311a19), JNI fallback fixed in [`87a41f4`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/87a41f4))  
 **Commit:** [`7c982f6`](https://github.com/david-kalbermatten/Fast-WiVRn/commit/7c982f62f087f8078e8fe01a62a5741c8b665ade)
 
 ## Problem
