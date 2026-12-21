@@ -16,3 +16,6 @@ Commit messages should be semantic and have a description, following the structu
 - first line is the semantic commit message
 - second line empty, third line has the commit's description
 The description must not omit data that is needed to build or use the change, for example new build dependencies or interface changes.
+
+# Git hooks
+Run ./.githooks/setup.sh once per clone to enable the pre-commit hook that blocks commits with unformatted C/C++/Protobuf files (clang-format 22, the same tool and version as the CI "Formatting check" job); bypass a single commit with git commit --no-verify.

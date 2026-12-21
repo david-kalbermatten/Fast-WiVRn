@@ -1,0 +1,33 @@
+#!/bin/bash
+# Pre-commit format gate: mirrors the CI "Formatting check" job (clang-format
+# over the client/server/dashboard/common/tools trees). Checks only the
+# staged C/C++/Protobuf files; bypass a single commit with: git commit --no-verify.
+set -u
+
+repo=$(git rev-parse --show-toplevel) || exit 1
+cd "$repo" || exit 1
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM)
+files=()
+for f in ${staged[@]+"${staged[@]}"}; do
+	case "$f" in
+	*.c | *.cc | *.cpp | *.cxx | *.h | *.hh | *.hpp | *.hxx | *.proto) files+=("$f") ;;
+	esac
+done
+[ ${#files[@]} -eq 0 ] && exit 0
+
+# Prefer clang-format 22, the version the CI job pins; fall back to whatever
+# clang-format is on PATH when 22 is not installed.
+cf=$(command -v clang-format-22 || command -v clang-format || true)
+if [ -z "$cf" ]; then
+	echo "pre-commit: no clang-format found, skipping the format check (CI will enforce it)" >&2
+	exit 0
+fi
+
+if ! out=$("$cf" --dry-run -Werror -- "${files[@]}" 2>&1); then
+	echo "pre-commit: clang-format violations in staged files:" >&2
+	printf '%s\n' "$out" | head -30 >&2
+	echo "fix with: $cf -i ${files[*]}" >&2
+	exit 1
+fi
+exit 0
