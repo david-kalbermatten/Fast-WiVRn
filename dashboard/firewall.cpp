@@ -92,13 +92,6 @@ public:
 	{
 		// Some setups prompt for credentials in getServices, which triggers on every dashboard start
 		return false;
-		QDBusReply<QStringList> res = zone.call("getServices", "");
-		if (not res.isValid())
-		{
-			qWarning() << "Failed to list enabled firewalld services" << res.error();
-			return false;
-		}
-		return not res.value().contains("wivrn");
 	}
 
 	void do_setup() override

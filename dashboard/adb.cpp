@@ -215,7 +215,13 @@ QCoro::Task<> adb::add_device(QString serial)
 	auto co_list_packages = qCoro(*list_packages);
 
 	co_await co_list_packages.start();
-	co_await co_list_packages.waitForFinished();
+	if (not co_await co_list_packages.waitForFinished(5s))
+	{
+		list_packages->kill();
+		co_await co_list_packages.waitForFinished();
+		qDebug() << "pm list packages timed out for" << serial;
+		co_return;
+	}
 
 	if (list_packages->exitStatus() != QProcess::NormalExit or list_packages->exitCode() != 0)
 	{
@@ -240,7 +246,13 @@ QCoro::Task<> adb::add_device(QString serial)
 	auto co_get_prop = qCoro(*getprop);
 
 	co_await co_get_prop.start();
-	co_await co_get_prop.waitForFinished();
+	if (not co_await co_get_prop.waitForFinished(5s))
+	{
+		getprop->kill();
+		co_await co_get_prop.waitForFinished();
+		qDebug() << "getprop timed out for" << serial;
+		co_return;
+	}
 
 	if (getprop->exitStatus() != QProcess::NormalExit or getprop->exitCode() != 0)
 	{
@@ -319,6 +331,9 @@ QHash<int, QByteArray> adb::roleNames() const
 
 QVariant adb::data(const QModelIndex & index, int role) const
 {
+	if (not index.isValid() or index.row() < 0 or static_cast<size_t>(index.row()) >= m_android_devices.size())
+		return {};
+
 	switch (role)
 	{
 		case RoleSerial:

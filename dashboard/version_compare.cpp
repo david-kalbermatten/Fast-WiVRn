@@ -32,9 +32,10 @@ std::string_view strip_leading_v(std::string_view version)
 	return version;
 }
 
-bool all_digits(std::string_view segment)
+std::string_view leading_digits(std::string_view segment)
 {
-	return not segment.empty() and std::all_of(segment.begin(), segment.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+	const auto it = std::find_if_not(segment.begin(), segment.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+	return segment.substr(0, static_cast<size_t>(it - segment.begin()));
 }
 
 // Digits without leading zeros, so "08" and "8" compare equal and lengths
@@ -63,15 +64,22 @@ int compare_versions(std::string_view a, std::string_view b)
 		const auto segment_a = a.substr(0, dot_a);
 		const auto segment_b = b.substr(0, dot_b);
 
-		if (all_digits(segment_a) and all_digits(segment_b))
+		const auto digits_a = leading_digits(segment_a);
+		const auto digits_b = leading_digits(segment_b);
+		if (not digits_a.empty() and not digits_b.empty())
 		{
-			const auto trimmed_a = trim_leading_zeros(segment_a);
-			const auto trimmed_b = trim_leading_zeros(segment_b);
+			const auto trimmed_a = trim_leading_zeros(digits_a);
+			const auto trimmed_b = trim_leading_zeros(digits_b);
 			if (trimmed_a.size() != trimmed_b.size())
 				return trimmed_a.size() < trimmed_b.size() ? -1 : 1;
 			if (trimmed_a != trimmed_b)
 				return trimmed_a < trimmed_b ? -1 : 1;
-			// numerically equal, continue with the remaining segments
+
+			const auto rest_a = segment_a.substr(digits_a.size());
+			const auto rest_b = segment_b.substr(digits_b.size());
+			if (rest_a != rest_b)
+				return rest_a < rest_b ? -1 : 1;
+			// numerically and suffix equal, continue with the remaining segments
 		}
 		else if (segment_a != segment_b)
 		{

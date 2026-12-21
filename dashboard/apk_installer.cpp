@@ -56,11 +56,16 @@ nlohmann::json parse_reply(QNetworkReply & reply, const QUrl & url)
 		return {};
 	}
 }
+
+QString apk_cache_path(const QString & version)
+{
+	return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wivrn-" + version + ".apk";
+}
 } // namespace
 
 apk_installer::apk_installer()
 {
-	m_apkFile.setFileName(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wivrn-" + QString::fromStdString(wivrn::git_commit) + ".apk");
+	m_apkFile.setFileName(apk_cache_path(QString::fromStdString(wivrn::git_commit)));
 }
 
 bool apk_installer::isTagged() const
@@ -103,6 +108,12 @@ QCoro::Task<> apk_installer::doRefreshLatestVersion()
 			m_latestVersion = QString::fromStdString(json["tag_name"]);
 			if (m_latestVersion.startsWith('v'))
 				m_latestVersion = m_latestVersion.mid(1);
+
+			if (not isTagged() and not m_latestVersion.isEmpty())
+			{
+				m_apkFile.setFileName(apk_cache_path(m_latestVersion));
+				filePathChanged(m_apkFile.fileName());
+			}
 
 			latestVersionChanged(m_latestVersion);
 			qDebug() << "Latest version is" << m_latestVersion;
@@ -246,6 +257,7 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 		{
 			qDebug() << "Cannot save APK file " << m_apkFile.fileName() << ": " << m_apkFile.errorString();
 			installStatusChanged(m_installStatus = i18n("Cannot save APK file: %1", m_apkFile.errorString()));
+			cancellableChanged(m_cancellable = false);
 			busyChanged(m_busy = false);
 			co_return;
 		}
@@ -253,6 +265,7 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 		qDebug() << "Downloading from" << m_apkUrl.toString() << "to" << m_apkFile.fileName();
 
 		std::unique_ptr<QNetworkReply> reply{manager.get(QNetworkRequest{m_apkUrl})};
+		m_reply = reply.get();
 
 		auto co_reply = qCoro(*reply);
 		int64_t size_total = -1;
@@ -284,6 +297,8 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 				installStatusChanged(m_installStatus = ki18n("Downloading APK: %1 MB").subs(m_bytesReceived / 1'000'000., 0, 'f', 1).toString());
 		};
 
+		m_reply = nullptr;
+
 		if (not m_apkFile.isOpen())
 		{
 			qDebug() << "Download cancelled";
@@ -293,6 +308,7 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 			installStatusChanged(m_installStatus = i18n("Download cancelled"));
 			bytesReceivedChanged(m_bytesReceived);
 			bytesTotalChanged(m_bytesTotal);
+			cancellableChanged(m_cancellable = false);
 			busyChanged(m_busy = false);
 			co_return;
 		}
@@ -309,6 +325,7 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 			installStatusChanged(m_installStatus = i18n("Cannot download APK: %1", reply->errorString()));
 			bytesReceivedChanged(m_bytesReceived);
 			bytesTotalChanged(m_bytesTotal);
+			cancellableChanged(m_cancellable = false);
 			busyChanged(m_busy = false);
 			co_return;
 		}
@@ -324,7 +341,9 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 	cancellableChanged(m_cancellable = false);
 	bytesTotalChanged(m_bytesTotal = -1); // Make the progress bar indeterminate
 
-	auto adb_install = escape_sandbox("adb", "-s", serial, "install", "-r", m_apkFile.fileName());
+	QSettings settings;
+	const QString adb_path = settings.value("adb_custom").toBool() ? settings.value("adb_location").toString() : QStringLiteral("adb");
+	auto adb_install = escape_sandbox(adb_path, "-s", serial, "install", "-r", m_apkFile.fileName());
 	adb_install->setProcessChannelMode(QProcess::ForwardedChannels);
 
 	auto co_adb_install = qCoro(*adb_install);
@@ -363,6 +382,8 @@ QCoro::Task<> apk_installer::doInstallApk(QString serial)
 void apk_installer::cancelInstallApk()
 {
 	qDebug() << "Cancelling download";
+	if (m_reply)
+		m_reply->abort();
 	m_apkFile.cancelWriting();
 	m_apkFile.commit();
 }

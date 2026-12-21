@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include <QCoroCore>
+#include <QCoroQmlTask>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -85,8 +87,14 @@ public:
 	}
 	QString configFilePath() const;
 
-	Q_INVOKABLE void refresh();
-	Q_INVOKABLE void setEnabled(bool enable);
+	Q_INVOKABLE QCoro::QmlTask refresh()
+	{
+		return doRefresh();
+	}
+	Q_INVOKABLE QCoro::QmlTask setEnabled(bool enable)
+	{
+		return doSetEnabled(enable);
+	}
 	Q_INVOKABLE void restartSteam();
 
 Q_SIGNALS:
@@ -99,5 +107,8 @@ private:
 	void setStatusMessage(const QString & msg);
 	QStringList managedEnvEntries() const;
 	QString systemFlatpakDir() const;
-	static bool runHostCommand(const QString & program, const QStringList & args, QString * stdoutOut = nullptr, int timeoutMs = 5000);
+	QCoro::Task<> doRefresh();
+	QCoro::Task<> doSetEnabled(bool enable);
+	QCoro::Task<> finishRestartSteam();
+	static QCoro::Task<bool> runHostCommand(QString program, QStringList args, QString * stdoutOut = nullptr, int timeoutMs = 5000);
 };

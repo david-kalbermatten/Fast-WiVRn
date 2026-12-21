@@ -20,6 +20,7 @@
 
 #include "utils/flatpak.h"
 
+#include <QCoroProcess>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,6 +28,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
+#include <chrono>
 #include <filesystem>
 
 namespace
@@ -63,7 +65,7 @@ std::unique_ptr<QProcess> makeHostProcess(const QString & program, const QString
 SteamEnv::SteamEnv(QObject * parent) :
         QObject(parent)
 {
-	refresh();
+	QTimer::singleShot(0, this, &SteamEnv::doRefresh);
 }
 
 QString SteamEnv::configFilePath() const
@@ -105,18 +107,21 @@ QStringList SteamEnv::managedEnvEntries() const
 	return entries;
 }
 
-bool SteamEnv::runHostCommand(const QString & program, const QStringList & args, QString * stdoutOut, int timeoutMs)
+QCoro::Task<bool> SteamEnv::runHostCommand(QString program, QStringList args, QString * stdoutOut, int timeoutMs)
 {
 	auto proc = makeHostProcess(program, args);
-	proc->start();
-	if (not proc->waitForFinished(timeoutMs))
+	auto co_proc = qCoro(*proc);
+	if (not co_await co_proc.start())
+		co_return false;
+	if (not co_await co_proc.waitForFinished(std::chrono::milliseconds(timeoutMs)))
 	{
 		proc->kill();
-		return false;
+		co_await co_proc.waitForFinished();
+		co_return false;
 	}
 	if (stdoutOut)
 		*stdoutOut = QString::fromUtf8(proc->readAllStandardOutput());
-	return proc->exitStatus() == QProcess::NormalExit and proc->exitCode() == 0;
+	co_return proc->exitStatus() == QProcess::NormalExit and proc->exitCode() == 0;
 }
 
 void SteamEnv::setBusy(bool b)
@@ -135,7 +140,7 @@ void SteamEnv::setStatusMessage(const QString & msg)
 	Q_EMIT statusMessageChanged();
 }
 
-void SteamEnv::refresh()
+QCoro::Task<> SteamEnv::doRefresh()
 {
 	// 1. Check ~/.config/environment.d/90-fast-wivrn.conf
 	bool fileEnabled = false;
@@ -150,7 +155,7 @@ void SteamEnv::refresh()
 
 	// 2. Check live systemd --user environment
 	QString sysEnv;
-	const bool hasSystemd = runHostCommand(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("show-environment")}, &sysEnv, 3000);
+	const bool hasSystemd = co_await runHostCommand(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("show-environment")}, &sysEnv, 3000);
 	bool inSession = qEnvironmentVariable(kOpenXrVar.toUtf8().constData()) == QStringLiteral("1");
 	if (hasSystemd)
 	{
@@ -184,7 +189,7 @@ void SteamEnv::refresh()
 	        "else "
 	        "  echo 'STOPPED'; "
 	        "fi");
-	if (runHostCommand(QStringLiteral("sh"), {QStringLiteral("-c"), probeScript}, &steamCheck, 3000))
+	if (co_await runHostCommand(QStringLiteral("sh"), {QStringLiteral("-c"), probeScript}, &steamCheck, 3000))
 	{
 		const QString state = steamCheck.trimmed();
 		if (state == QStringLiteral("RUNNING_OK"))
@@ -208,10 +213,10 @@ void SteamEnv::refresh()
 	Q_EMIT stateChanged();
 }
 
-void SteamEnv::setEnabled(bool enable)
+QCoro::Task<> SteamEnv::doSetEnabled(bool enable)
 {
 	if (busy_)
-		return;
+		co_return;
 
 	setBusy(true);
 	setStatusMessage(QString());
@@ -228,7 +233,7 @@ void SteamEnv::setEnabled(bool enable)
 			setBusy(false);
 			setStatusMessage(QStringLiteral("Failed to write %1").arg(path));
 			Q_EMIT stateChanged();
-			return;
+			co_return;
 		}
 		QTextStream out(&f);
 		out << "# Managed by Fast WiVRn (safe alongside SteamVR / Steam Link VR)\n";
@@ -238,11 +243,11 @@ void SteamEnv::setEnabled(bool enable)
 
 		QStringList setArgs{QStringLiteral("--user"), QStringLiteral("set-environment")};
 		setArgs << entries;
-		const bool systemdOk = runHostCommand(QStringLiteral("systemctl"), setArgs, nullptr, 5000);
+		const bool systemdOk = co_await runHostCommand(QStringLiteral("systemctl"), setArgs, nullptr, 5000);
 
 		QStringList dbusArgs{QStringLiteral("--systemd")};
 		dbusArgs << entries;
-		runHostCommand(QStringLiteral("dbus-update-activation-environment"), dbusArgs, nullptr, 3000);
+		co_await runHostCommand(QStringLiteral("dbus-update-activation-environment"), dbusArgs, nullptr, 3000);
 
 		if (QDir(QDir::home().filePath(QStringLiteral(".var/app/") + kFlatpakSteamId)).exists())
 		{
@@ -253,7 +258,7 @@ void SteamEnv::setEnabled(bool enable)
 			if (not sysDir.isEmpty())
 				ovArgs << (QStringLiteral("--filesystem=") + sysDir + QStringLiteral(":ro"));
 			ovArgs << kFlatpakSteamId;
-			runHostCommand(QStringLiteral("flatpak"), ovArgs, nullptr, 5000);
+			co_await runHostCommand(QStringLiteral("flatpak"), ovArgs, nullptr, 5000);
 		}
 
 		if (not systemdOk)
@@ -278,24 +283,27 @@ void SteamEnv::setEnabled(bool enable)
 			setBusy(false);
 			setStatusMessage(QStringLiteral("Failed to remove %1").arg(path));
 			Q_EMIT stateChanged();
-			return;
+			co_return;
 		}
 
 		QStringList unsetArgs{QStringLiteral("--user"), QStringLiteral("unset-environment")};
 		unsetArgs << keysToUnset;
-		runHostCommand(QStringLiteral("systemctl"), unsetArgs, nullptr, 5000);
+		co_await runHostCommand(QStringLiteral("systemctl"), unsetArgs, nullptr, 5000);
 
 		if (QDir(QDir::home().filePath(QStringLiteral(".var/app/") + kFlatpakSteamId)).exists())
 		{
 			QStringList ovArgs{QStringLiteral("override"), QStringLiteral("--user")};
 			for (const QString & key: keysToUnset)
 				ovArgs << (QStringLiteral("--unset-env=") + key);
+			const QString sysDir = systemFlatpakDir();
+			if (not sysDir.isEmpty())
+				ovArgs << (QStringLiteral("--nofilesystem=") + sysDir);
 			ovArgs << kFlatpakSteamId;
-			runHostCommand(QStringLiteral("flatpak"), ovArgs, nullptr, 5000);
+			co_await runHostCommand(QStringLiteral("flatpak"), ovArgs, nullptr, 5000);
 		}
 	}
 
-	refresh();
+	co_await doRefresh();
 	setBusy(false);
 }
 
@@ -330,11 +338,7 @@ void SteamEnv::restartSteam()
 	proc->setParent(this);
 	connect(proc, &QProcess::finished, this, [this, proc](int, QProcess::ExitStatus) {
 		proc->deleteLater();
-		QTimer::singleShot(2500, this, [this]() {
-			refresh();
-			setStatusMessage(QString());
-			setBusy(false);
-		});
+		QTimer::singleShot(2500, this, &SteamEnv::finishRestartSteam);
 	});
 	connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
 		proc->deleteLater();
@@ -342,4 +346,11 @@ void SteamEnv::restartSteam()
 		setBusy(false);
 	});
 	proc->start();
+}
+
+QCoro::Task<> SteamEnv::finishRestartSteam()
+{
+	co_await doRefresh();
+	setStatusMessage(QString());
+	setBusy(false);
 }

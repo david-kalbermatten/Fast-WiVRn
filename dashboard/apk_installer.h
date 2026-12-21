@@ -21,7 +21,9 @@
 #include <QCoroCore>
 #include <QCoroQmlTask>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QObject>
+#include <QPointer>
 #include <QtCore>
 #include <QtQml/qqmlregistration.h>
 
@@ -36,6 +38,7 @@ class apk_installer : public QObject
 	QNetworkAccessManager manager;
 
 	QSaveFile m_apkFile;
+	QPointer<QNetworkReply> m_reply;
 	int64_t m_bytesReceived = 0;
 	int64_t m_bytesTotal = -1;
 	QString m_installStatus = "";
