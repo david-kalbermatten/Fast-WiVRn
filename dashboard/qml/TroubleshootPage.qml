@@ -82,9 +82,4 @@ Kirigami.ScrollablePage {
             onTriggered: WivrnServer.open_server_logs()
         }
     ]
-
-    Shortcut {
-        sequences: [StandardKey.Cancel]
-        onActivated: {if (isCurrentPage) applicationWindow().pageStack.pop();}
-    }
 }

@@ -45,7 +45,7 @@ Kirigami.MenuDialog {
     actions: []
 
     function connect() {
-        if (select_usb_device.connected_headset_count == 1) {
+        if (select_usb_device.connected_headset_usb_count == 1 && select_usb_device.connected_headset_serial != "") {
             Adb.startUsbConnection(select_usb_device.connected_headset_serial, WivrnServer.pin);
         } else {
             select_usb_device.open();
@@ -57,40 +57,48 @@ Kirigami.MenuDialog {
         var nb_found = 0;
         var nb_usb = 0;
         var is_network = false;
+        var usb_serial = "";
 
         select_usb_device.actions.length = 0;
 
         for (var i = 0; i < n; i++) {
-            var serial = Adb.data(Adb.index(i, 0), 257);
-            var isWivrnInstalled = Adb.data(Adb.index(i, 0), 258);
-            var manufacturer = Adb.data(Adb.index(i, 0), 259);
-            var model = Adb.data(Adb.index(i, 0), 260);
+            var serial = Adb.data(Adb.index(i, 0), Adb.RoleSerial);
+            var isWivrnInstalled = Adb.data(Adb.index(i, 0), Adb.RoleIsWivrnInstalled);
+            var manufacturer = Adb.data(Adb.index(i, 0), Adb.RoleManufacturer);
+            var model = Adb.data(Adb.index(i, 0), Adb.RoleModel);
+            var isNetwork = Adb.data(Adb.index(i, 0), Adb.RoleIsNetwork);
 
-            if (isWivrnInstalled) {
-                nb_found++;
-                select_usb_device.connected_headset_serial = serial;
+            if (!isWivrnInstalled)
+                continue;
 
-                // role 263 is RoleIsNetwork
-                if (Adb.data(Adb.index(i, 0), 263))
-                    is_network = true;
-                else
-                    nb_usb++;
+            nb_found++;
 
-                select_usb_device.actions.push(usb_device_component.createObject(select_usb_device, {
-                    "label": manufacturer + " " + model,
-                    "serial": serial
-                }));
+            if (isNetwork) {
+                is_network = true;
+                continue;
             }
+
+            // Only wired devices belong in the wired connect dialog; more
+            // than one leaves the choice to the dialog itself.
+            nb_usb++;
+            if (nb_usb == 1)
+                usb_serial = serial;
+            else
+                usb_serial = "";
+
+            select_usb_device.actions.push(usb_device_component.createObject(select_usb_device, {
+                "label": manufacturer + " " + model,
+                "serial": serial
+            }));
         }
 
         select_usb_device.connected_headset_count = nb_found;
         select_usb_device.connected_headset_is_network = is_network;
         select_usb_device.connected_headset_usb_count = nb_usb;
-        if (nb_found != 1)
-            select_usb_device.connected_headset_serial = "";
+        select_usb_device.connected_headset_serial = usb_serial;
 
-        if (DashboardSettings.auto_connect_usb && nb_found == 1 && !WivrnServer.headsetConnected) {
-            Adb.startUsbConnection(select_usb_device.connected_headset_serial, WivrnServer.pin);
+        if (DashboardSettings.auto_connect_usb && nb_usb == 1 && usb_serial != "" && !WivrnServer.headsetConnected) {
+            Adb.startUsbConnection(usb_serial, WivrnServer.pin);
         }
     }
 }

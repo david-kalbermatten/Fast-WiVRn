@@ -47,8 +47,13 @@ Kirigami.Card {
             text: {
                 if (!device_card.is_wivrn_installed)
                     return "";
+                // Read the property unconditionally so the binding depends
+                // on it: isUpdateAvailable() is an invokable and its read
+                // of latestVersion is invisible to the binding, which would
+                // otherwise never re-evaluate when the version check lands.
+                const latest_version = ApkInstaller.latestVersion;
                 if (ApkInstaller.isUpdateAvailable(device_card.wivrn_version))
-                    return i18n("WiVRn %1 is installed, %2 is available", device_card.wivrn_version, ApkInstaller.latestVersion);
+                    return i18n("WiVRn %1 is installed, %2 is available", device_card.wivrn_version, latest_version);
                 return i18n("WiVRn is already installed on this device");
             }
         }
@@ -61,6 +66,10 @@ Kirigami.Card {
             text: {
                 if (!device_card.is_wivrn_installed)
                     return i18n("Install WiVRn");
+                // See the label above: reading latestVersion keeps this
+                // binding dependent on it so the button flips to "Update"
+                // when the version check lands.
+                const latest_version = ApkInstaller.latestVersion;
                 return ApkInstaller.isUpdateAvailable(device_card.wivrn_version)
                     ? i18n("Update WiVRn")
                     : i18n("Reinstall WiVRn");

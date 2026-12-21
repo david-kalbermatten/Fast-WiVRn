@@ -177,7 +177,8 @@ QCoro::Task<> adb::tryConnectCachedDevice()
 
 	// adb tcpip mode listens on 5555; wireless debugging uses ephemeral
 	// ports and needs a manual pair/connect, which is out of scope here
-	const QString serial = address + ":5555";
+	// adb wants bracketed addresses for IPv6 targets ("[::1]:5555")
+	const QString serial = address.contains(':') ? "[" + address + "]:5555" : address + ":5555";
 	auto adb_connect = escape_sandbox(m_path, "connect", serial);
 	adb_connect->setProcessChannelMode(QProcess::ForwardedErrorChannel);
 	auto co_connect = qCoro(*adb_connect);
@@ -277,6 +278,7 @@ QCoro::Task<> adb::add_device(QString serial)
 		else
 		{
 			dumpsys->kill();
+			co_await co_dumpsys.waitForFinished();
 			qDebug() << "dumpsys package timed out for" << serial;
 		}
 	}

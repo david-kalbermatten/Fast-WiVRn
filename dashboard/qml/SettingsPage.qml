@@ -508,9 +508,4 @@ Kirigami.ScrollablePage {
         show_system_checks.checked = DashboardSettings.show_system_checks;
         translucent_window.checked = DashboardSettings.translucent_window;
     }
-
-    Shortcut {
-        sequences: [StandardKey.Cancel]
-        onActivated: {if (isCurrentPage) applicationWindow().pageStack.pop();}
-    }
 }

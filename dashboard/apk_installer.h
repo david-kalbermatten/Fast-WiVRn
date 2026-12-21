@@ -25,6 +25,8 @@
 #include <QtCore>
 #include <QtQml/qqmlregistration.h>
 
+#include "version_compare.h"
+
 class apk_installer : public QObject
 {
 	Q_OBJECT
@@ -104,6 +106,15 @@ public:
 
 	// True when the given installed version is older than the latest release
 	Q_INVOKABLE bool isUpdateAvailable(const QString & installedVersion) const;
+
+	// Compares two version strings like "26.11-fast.8" segment by segment:
+	// negative when a < b, zero when equal or not comparable, positive when
+	// a > b. Exposed so QML compares versions the same way the update check
+	// does instead of string-equality.
+	Q_INVOKABLE int compareVersions(const QString & a, const QString & b) const
+	{
+		return wivrn::compare_versions(a.toStdString(), b.toStdString());
+	}
 
 	// Result of the launch-time update check; only set on tagged builds
 	Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateAvailableChanged)

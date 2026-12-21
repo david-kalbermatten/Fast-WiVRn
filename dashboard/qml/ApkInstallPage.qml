@@ -19,9 +19,10 @@ Kirigami.ScrollablePage {
     function headsetUpToDate() {
         if (ApkInstaller.latestVersion == "")
             return false;
-        // Roles mirror adb::Roles: 258 is RoleIsWivrnInstalled and 264 is RoleWivrnVersion
         for (var i = 0; i < Adb.rowCount(); i++) {
-            if (Adb.data(Adb.index(i, 0), 258) && Adb.data(Adb.index(i, 0), 264) == ApkInstaller.latestVersion)
+            var installed = Adb.data(Adb.index(i, 0), Adb.RoleWivrnVersion);
+            if (Adb.data(Adb.index(i, 0), Adb.RoleIsWivrnInstalled) && installed != ""
+                    && ApkInstaller.compareVersions(installed, ApkInstaller.latestVersion) >= 0)
                 return true;
         }
         return false;
@@ -71,11 +72,5 @@ Kirigami.ScrollablePage {
 
             onLinkActivated: (link) => Qt.openUrlExternally(link)
         }
-    }
-
-
-    Shortcut {
-        sequences: [StandardKey.Cancel]
-        onActivated: {if (isCurrentPage) applicationWindow().pageStack.pop();}
     }
 }

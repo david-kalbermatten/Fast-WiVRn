@@ -63,6 +63,7 @@ public:
 		RoleIsNetwork,
 		RoleWivrnVersion,
 	};
+	Q_ENUM(Roles)
 	adb();
 
 	bool adbInstalled() const

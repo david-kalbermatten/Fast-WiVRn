@@ -39,6 +39,12 @@ Flickable {
     function fuzzy_relative_date(then) {
         var time_difference = (now.getTime() - then.getTime()) / 1000;
 
+        // Clock skew or an invalid stored date must not render as a
+        // negative or NaN age.
+        if (isNaN(time_difference))
+            return "";
+        time_difference = Math.max(0, time_difference);
+
         if (time_difference < 60)
             return i18np("Last connection: %1 second ago", "Last connection: %1 seconds ago", Math.round(time_difference));
         if (time_difference < 3600)
