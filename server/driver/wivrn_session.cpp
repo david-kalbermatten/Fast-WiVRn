@@ -26,6 +26,7 @@
 #include "driver/app_pacer.h"
 #include "driver/xrt_cast.h"
 #include "server/ipc_server.h"
+#include "utils/flatpak.h"
 #include "utils/load_icon.h"
 #include "utils/method.h"
 #include "utils/rt_priority.h"
@@ -55,6 +56,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <magic_enum.hpp>
 #include <multi/comp_multi_interface.h>
 #include <stdexcept>
@@ -302,6 +304,20 @@ wivrn_session::~wivrn_session()
 	connection->shutdown();
 }
 
+static bool flatpak_gl_mount_deleted()
+{
+	if (not wivrn::is_flatpak())
+		return false;
+	std::ifstream mountinfo("/proc/self/mountinfo");
+	std::string line;
+	while (std::getline(mountinfo, line))
+	{
+		if (line.find("/GL/") != std::string::npos and line.find("//deleted") != std::string::npos)
+			return true;
+	}
+	return false;
+}
+
 xrt_result_t wivrn::wivrn_session::create_session(std::unique_ptr<wivrn_connection> connection,
                                                   b_system & system,
                                                   xrt_system_devices ** out_xsysd,
@@ -316,6 +332,24 @@ xrt_result_t wivrn::wivrn_session::create_session(std::unique_ptr<wivrn_connecti
 	catch (std::exception & e)
 	{
 		U_LOG_E("Error creating WiVRn session: %s", e.what());
+		if (flatpak_gl_mount_deleted())
+		{
+			U_LOG_E("Flatpak graphics runtime mount was unlinked while WiVRn was running; restart Fast WiVRn to pick up the updated driver.");
+			if (wivrn_ipc_socket_monado)
+			{
+				wivrn_ipc_socket_monado->send(from_monado::server_error{
+				        .where = "Graphics runtime updated while running",
+				        .message = "Flatpak replaced your graphics driver extension while Fast WiVRn was running in the background. Restart Fast WiVRn to reconnect.",
+				});
+			}
+		}
+		else if (wivrn_ipc_socket_monado)
+		{
+			wivrn_ipc_socket_monado->send(from_monado::server_error{
+			        .where = "Error creating WiVRn session",
+			        .message = e.what(),
+			});
+		}
 		return XRT_ERROR_DEVICE_CREATION_FAILED;
 	}
 
@@ -928,7 +962,7 @@ void wivrn_session::operator()(from_headset::get_application_list && request)
 
 	for (const auto & [id, app]: apps)
 	{
-		if (app.icon_path)
+		if (app.icon_path and not app.icon_path->empty())
 		{
 			try
 			{
@@ -1440,11 +1474,19 @@ void wivrn_session::poll_session_loss()
 	auto now = os_monotonic_get_ns();
 	if (locked->empty())
 		return;
-	auto it = locked->begin();
-	while (it != locked->end() and it->second <= now)
+	for (auto it = locked->begin(); it != locked->end();)
 	{
+		if (it->second > now)
+		{
+			++it;
+			continue;
+		}
 		for (auto & t: mnd_ipc_server->threads)
 		{
+			if (t.state == IPC_THREAD_READY || t.state == IPC_THREAD_STOPPING)
+				continue;
+			if (t.ics.server_thread_index < 0 or t.ics.xc == nullptr)
+				continue;
 			if (t.ics.client_state.id == it->first)
 			{
 				U_LOG_I("Terminating %s", t.ics.client_state.info.application_name);
