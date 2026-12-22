@@ -67,6 +67,16 @@
 	<content_rating type="oars-1.1" />
 
 	<releases>
+		<release version="26.11-fast.11" date="2026-12-21">
+			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.11</url>
+			<description>
+				<ul>
+					<li>Audio auto-switching now works inside Flatpak as well as natively using PipeWire default metadata with host fallback, retrying until headset nodes register and restoring manual defaults cleanly on disconnect</li>
+					<li>Home headset cards display the last known IP and Connect (ADB) button reliably again with vendor icons and hover tooltips, and troubleshoot action buttons return in a themed footer toolbar</li>
+					<li>Hardened server, dashboard and client internals: deadlock-free pacer shutdown, dedicated PipeWire speaker worker, safe child watcher, IPv6-safe ADB connect with bounded timeouts, non-blocking Steam setup and JNI local-ref cleanup on the decoder budget fallback path</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.11-fast.10" date="2026-12-20">
 			<url type="details">https://github.com/david-kalbermatten/Fast-WiVRn/releases/tag/v26.11-fast.10</url>
 			<description>
