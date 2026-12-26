@@ -39,7 +39,24 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 	const uint64_t pid = static_cast<uint64_t>(getpid());
 	const uint64_t tid = static_cast<uint64_t>(syscall(SYS_gettid));
 
-	// 1. Try direct SCHED_FIFO first (succeeds when cap_sys_nice or RLIMIT_RTPRIO is granted).
+	auto try_direct_nice = [&]() -> bool {
+		int target_nice = -15;
+		struct rlimit rl{};
+		if (getrlimit(RLIMIT_NICE, &rl) == 0 and rl.rlim_cur > 20 and rl.rlim_cur < 40)
+		{
+			const int allowed_min = 20 - static_cast<int>(rl.rlim_cur);
+			target_nice = std::max(target_nice, allowed_min);
+		}
+		if (setpriority(PRIO_PROCESS, 0, target_nice) == 0)
+		{
+			U_LOG_I("rt_priority: '%s' (tid %lu) -> direct nice %d", thread_name, (unsigned long)tid, target_nice);
+			return true;
+		}
+		return false;
+	};
+
+	// 1. Try direct SCHED_FIFO first (succeeds when cap_sys_nice or RLIMIT_RTPRIO is granted),
+	// or direct setpriority() when only nice elevation is requested (succeeds when RLIMIT_NICE is granted).
 	if (allow_rt)
 	{
 		struct sched_param sp{};
@@ -49,6 +66,10 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 			U_LOG_I("rt_priority: '%s' (tid %lu) -> SCHED_FIFO prio %d", thread_name, (unsigned long)tid, sp.sched_priority);
 			return true;
 		}
+	}
+	else if (try_direct_nice())
+	{
+		return true;
 	}
 
 	// 2. Inside Flatpak, PID/TIDs live in a container namespace so direct rtkit fails with ENOENT;
@@ -213,6 +234,8 @@ inline bool set_thread_realtime_priority(const char * thread_name, bool allow_rt
 	}
 
 	cleanup_bus();
+	if (not ok)
+		ok = try_direct_nice();
 	return ok;
 }
 
