@@ -44,6 +44,7 @@ public:
 		int64_t frame_id;
 		int64_t present_ns;
 		int64_t predicted_display_time;
+		int64_t safe_ns;
 	};
 
 private:
@@ -57,6 +58,7 @@ private:
 	int64_t early_steal_cap_ns = 0;
 	int64_t base_early_steal_cap_ns = 0;
 	int64_t last_jitter_ns = 0;
+	int64_t mean_blit_offset_ns = 0;
 	int64_t mean_render_to_display_ns = 0;
 
 	pacing_mode mode = pacing_mode::automatic;
@@ -70,6 +72,8 @@ private:
 	// 0 = cooldown inactive. Armed on a clean BUF exit, decremented once per
 	// regime evaluation tick while not buffered.
 	uint32_t buf_cooldown_ticks = 0;
+	// Consecutive ticks with sustained cap-pinned late drops while cooldown is armed.
+	uint32_t cooldown_storm_ticks = 0;
 
 	int64_t last_wake_up_ns = 0;
 
